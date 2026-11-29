@@ -810,6 +810,15 @@ func inject(a: Dictionary) -> void:
 	_arrive(a)
 
 
+## the dropships still unloading keep whoever has not jumped yet and pull out (new, 2026-11-20: what they were sent to guard is gone)
+func abort_ships() -> void:
+	for sh in ships:
+		if sh.ph != "out":
+			sh.dropped = (sh.a.squad as Array).size()
+			if sh.ph == "drop":
+				sh.t = maxf(sh.t, 99.0)
+
+
 ## start an empty wave (arrivals come later through inject)
 func open_wave(id: String) -> void:
 	var w := Wave.new()

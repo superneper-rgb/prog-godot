@@ -13,9 +13,9 @@ const HALF_WIDTH := 10.8         # (was 9.3: the user found no room to turn, 202
 const BRANCH_WIDTH := 4.8        # a branch's half width: one craft and a bit
 const WALL_H := 1.2
 const MAIN := 0
-const START := Vector3(0, 300, -560)
+const START := Vector3(0, 370, -560)      # (70 m higher since 2026-11-21: the Launch falls 124 m)
 const G_AI := 24.0            # RaceCar.G: the AI's corner speeds come from the same grip sums the craft really has
-const MU_AI := 1.72
+const MU_AI := 1.5             # (was 1.72: through an S taken at the limit the rivals had no margin and met the walls; the player has 1.89 at full stick)
 const DF_AI := 0.0052
 const BRAKE_AI := 36.0
 
@@ -34,8 +34,10 @@ class Path:
 	var wall_l := PackedByteArray()
 	var wall_r := PackedByteArray()
 	var deck := PackedByteArray()       # 0: a gap, nothing to drive on
-	var mag := PackedByteArray()        # 1: the deck holds a fast craft to it (loops)
-	var sector := PackedFloat32Array()  # the look of the deck there (sky_road.gdshader): 0 plate, 1 catwalk grating, 2 painted hazard, 3 tunnel
+	var mag := PackedByteArray()        # 1: the deck holds a fast craft to it and its speed is kept (loops, the roll, the spiral);
+	                                    # 2: a rail: it holds the craft the same, but the drop still pulls it along (the Launch's dive)
+	var tube := PackedByteArray()       # 1: a tunnel (its walls and roof are drawn round the road)
+	var sector := PackedFloat32Array()  # the look of the deck there (sky_road.gdshader): 0 open road, 1 catwalk grating, 2 painted hazard, 3 poured slabs, 4 inside a tunnel
 	var curve := PackedFloat32Array()   # signed curvature in the road's own plane, + left, 1/m
 	var line := PackedFloat32Array()    # the AI's lateral target, + left
 	var pace := PackedFloat32Array()    # the AI's speed limit, m/s
@@ -111,6 +113,10 @@ var gantry_style := PackedInt32Array()   # 0 a crane truss, 1 the reactor's shie
 var wreckers: Array[Crusher] = []  # wrecking balls: i, and phase (u0/u1 unused)
 var columns := PackedInt32Array()  # main samples where a column stands in the middle of a widened road
 var item_rows: Array[Vector2i] = []   # (path, sample) of each row of item boxes across the deck (sky_items.gd)
+var frames_s := PackedFloat32Array()  # main metres of each frame of light over the road (the race plays their whoosh as the player passes under)
+var tube_s: Array[Vector2] = []       # main metres of each tunnel's two mouths
+const TUBE_SIDE := 1.5           # a tunnel's wall stands this far outside the road's edge ...
+const TUBE_H := 7.5              # ... and its roof this high over the deck
 # query answers (filled by the calls below, read straight after: no allocation in the hot loops)
 var q_i := 0
 var q_local := Vector3.ZERO
@@ -126,12 +132,16 @@ var _wall_l := true
 var _wall_r := true
 var _deck := true
 var _mag := false
+var _rail := false
+var _tube := false
 var _auto := false
 var _sector := 0.0
 var _gate_i: Array[int] = []
 var _check_i: Array[int] = []
 var _finish_i := 0
 var _recipes: Dictionary = {}     # branch title -> Callable that lays its middle
+var _frame_i: Array[int] = []
+var _frame_at: Array[Vector2] = []   # (sample, metres on from it)
 
 
 func build() -> void:
@@ -165,55 +175,85 @@ func build() -> void:
 		_build_deck(paths[k], k)
 	for p: Path in paths:
 		_build_hoops(p)
+		_build_tubes(p)
+	for at: Vector2 in _frame_at:
+		_frame_i.append(index_at(m.metres[int(at.x)] + at.y))
+	_build_frames()
 	_build_pads()
 
 
 # ------------------------------------------------------------------ layout ----
 
-## Stretch one: off the start gantry high in the Crown, the Launch dive, a loop, the Omega and its Catwalk, the Crusher gauntlet, the
-## collapsing Gantry, the Column, and the Ribs switchbacks down to the (for now) finish over a broken span.
+## Stretch one, the Crown (re-cut 2026-11-21). The first cut was one great circle round the shell: 1.7 of its 3.4 km were 300-500 m sweeps
+## that this much grip takes flat out without thinking, and the only real bends were the Omega and the Ribs (user: "the track is boring").
+## Now: the Launch (pulled over the roof's edge and 124 m down a tower's face on a magnetic rail), a big banked left, the Loop, the Bore (a flat-out S through a tower,
+## uphill), the Omega (a 180 to drift, with the Catwalk straight across it), the Crushers, the Cut (a falling S between towers), the Gantry,
+## the Column, the Ribs (two drift hairpins, each leg in sight of the last), the Hook (right, then a loaded banked left) and the Break.
+## The grip turns in about 59 m at top speed and a drift in about 39 (race_car.gd), so: 70-80 m bends are flat out but only just,
+## 38 m hairpins are for drifting, and nothing gentler than 110 m lasts longer than it takes to line up the next thing.
 func _build_main() -> void:
 	_b = paths[MAIN]
 	_tip = START
-	_yaw = -PI * 0.5      # heading -x: the sphere's axis is on the left, so left turns follow the shell round
+	_yaw = -PI * 0.5      # heading -x
 	_add(_tip, 0.0)
 	_sector = 2.0
-	_run(75.0)            # the grid (the line at 40 m)
+	_run(75.0)            # the grid, on a tower's roof (the line at 40 m)
 	_item_row()
+	_frames(3, 12.0)
+	_run(45.0)
+	# THE LAUNCH: a magnetic rail pulls the craft over the roof's edge and 45 degrees down the tower's face, 124 m, and the drop is theirs to
+	# keep: about 340 km/h at the bottom. (Tried without the rail, 2026-11-21: any slope worth the name threw a boosting craft 150 to 400 m
+	# through the air, past the pull-out and into the next bend's wall.)
 	_sector = 0.0
-	_pad(0.0, 3.4)
-	# THE LAUNCH: straight off the gantry and down a long steep dive
 	_gate("THE  LAUNCH")
-	_arc(480.0, 11.0, -20.0, 0.04)
+	_rail = true
+	_run(10.0)
+	_ramp(24.0, 0.0, -1.0)
 	_icon(0.0, false)
-	_arc(480.0, 11.0, -20.0, 0.04)
+	_ramp(80.0, -1.0, -1.0)
 	_icon(-5.0, false)
 	_icon(5.0, false)
-	_arc(300.0, 35.0, -4.0, 0.14)
-	_run(30.0)
-	# a loop, with a booster before it
-	_pad(0.0, 3.2)
+	_ramp(64.0, -1.0, 0.0)
+	_run(10.0)
+	_rail = false
+	_run(50.0)
+	# a big banked left, flat out and loaded, the pack sorting itself out
+	_frame()
+	_arc(130.0, 90.0, -4.0, 0.32)
+	_frame()
+	_run(40.0)
+	# THE LOOP (its booster pad taken out 2026-11-22: user, "the nonstop random boosting ... is really annoying")
 	_mag = true
 	_run(12.0)
 	_gate("LOOP")
 	_loop(42.0, 30.0)
 	_run(12.0)
 	_mag = false
-	_run(20.0)
-	_arc(300.0, 60.0, 0.0, 0.12)
 	_item_row()
-	_run(20.0)
-	# THE OMEGA: the road swings in over the void and back; the Catwalk goes straight on along the shell, narrow, over a broken span
-	_split("THE  CATWALK", -1.0, true, _catwalk)
-	_arc(40.0, 90.0)
 	_run(30.0)
-	_width(12.4)
-	_arc(34.0, -100.0, 0.0, 0.15)
-	_props(1, 7)
-	_arc(34.0, -80.0, 0.0, 0.15)
+	# THE BORE: a tunnel through a tower, an S taken flat out but only just, climbing
+	_width(9.2)
+	_gate("THE  BORE")
+	_run(18.0)
+	_tube = true
+	_sector = 4.0
+	_arc(72.0, -55.0, 3.0, 0.2)
+	_arc(72.0, 110.0, 5.0, 0.24)
+	_arc(72.0, -55.0, 2.0, 0.2)
+	_tube = false
+	_sector = 0.0
 	_width(HALF_WIDTH)
-	_run(30.0)
-	_arc(40.0, 90.0)
+	_run(26.0)
+	# THE OMEGA: the road swings out round a tower and back, one long 180 to drift; the Catwalk goes straight on, narrow, over a broken span
+	_split("THE  CATWALK", 1.0, true, _catwalk)
+	_arc(45.0, -90.0, 0.0, 0.16)
+	_run(50.0)
+	_width(13.0)
+	_arc(38.0, 180.0, -4.0, 0.22)
+	_props(-1, 7)
+	_width(HALF_WIDTH)
+	_run(50.0)      # (room to use the drift's kick before the next bend)
+	_arc(45.0, -90.0, 0.0, 0.16)
 	_merge("THE  CATWALK")
 	_run(40.0)
 	_check()
@@ -221,7 +261,7 @@ func _build_main() -> void:
 	_sector = 2.0
 	_gate("THE  CRUSHERS")
 	_run(24.0)
-	for k in 5:
+	for k in 4:
 		_crusher(1.0 if k % 2 == 0 else -1.0, float(k) * 0.42)
 		if k == 2:
 			_icon(0.0, true)
@@ -229,51 +269,54 @@ func _build_main() -> void:
 	_sector = 0.0
 	_run(10.0)
 	_item_row()
-	_arc(300.0, 45.0, -4.0, 0.12)
-	# a chicane, then a long sweeper down
-	_width(9.4)
-	_arc(70.0, 30.0)
-	_props(-1, 4, 0.55)
-	_arc(70.0, -60.0)
-	_props(1, 4, 0.55)
-	_arc(70.0, 30.0)
+	_frame()
+	# THE CUT: a falling S between towers, each bend loading the next
+	_width(9.6)
+	_arc(80.0, 60.0, -5.0, 0.25)
+	_props(-1, 4, 0.5)
+	_arc(80.0, -70.0, -6.0, 0.26)
+	_props(1, 4, 0.5)
+	_arc(80.0, 100.0, -6.0, 0.3)
 	_width(HALF_WIDTH)
-	_arc(300.0, 30.0, -6.0, 0.12)
 	# THE GANTRY: a rusted crane gantry over the road comes down as the field arrives
 	_run(40.0)
 	_gate("THE  GANTRY")
 	_run(30.0)
 	gantries.append(_b.size() - 1)
 	gantry_style.append(0)
-	_arc(500.0, 15.0)
+	_run(60.0)
 	_icon(-6.0, false)
 	_icon(6.0, false)
-	# THE COLUMN: the road opens round a support column; pick a side
+	# THE COLUMN: the road opens round a tower's corner; pick a side
 	_width(18.0)
 	_run(36.0)
 	columns.append(_b.size() - 1)
 	_run(44.0)
 	_width(HALF_WIDTH)
-	_arc(260.0, 60.0, -6.0, 0.14)
+	_run(60.0)
 	_check()
-	# THE RIBS: switchbacks down between the shell's ribs; the second leg runs under the first
+	# round to the north, and THE RIBS: two hairpins to drift, down between the towers; each leg runs in sight of the one before
+	_arc(60.0, 90.0, -2.0, 0.26)
 	_sector = 3.0
-	_width(12.4)
-	_arc(36.0, 100.0, -6.0, 0.16)
-	_props(-1, 6)
-	_arc(36.0, 80.0, -6.0, 0.16)
+	_width(13.0)
+	_arc(38.0, -180.0, -6.0, 0.22)
+	_props(1, 6)
 	_width(HALF_WIDTH)
+	_frames(3, 30.0)
 	_run(110.0, -6.0)
 	_item_row()
-	_width(12.4)
-	_arc(36.0, -100.0, -6.0, 0.16)
-	_props(1, 6)
-	_arc(36.0, -80.0, -6.0, 0.16)
+	_width(13.0)
+	_arc(38.0, 180.0, -6.0, 0.22)
+	_props(-1, 6)
 	_width(HALF_WIDTH)
 	_sector = 0.0
-	_arc(400.0, 30.0, 0.0, 0.08)
+	_frames(4, 32.0)
+	_run(140.0)
+	# THE HOOK: right, then a loaded banked left on to the broken span
+	_arc(100.0, -35.0, -1.0, 0.24)
+	_arc(100.0, 62.0, -2.0, 0.3)
 	_icon(0.0, true)
-	# the broken span to the finish (the run goes on from here once its next stretch is built)
+	# the broken span
 	_walls(false, false)
 	_ramp(30.0, 0.0, 0.12)
 	_gate("THE  BREAK")
@@ -291,8 +334,12 @@ func _build_main() -> void:
 	_stretch_three()
 
 
-## Stretch two, the Core: a long span out over the void to the dead reactor, a magnetic banked spiral down round it, the barrel roll, the
-## Wreckers (wrecking balls swinging across the road), the reactor's shielding coming down, and the Duct, a branch across an S.
+## Stretch two, the Core (re-cut 2026-11-22, as stretch one was: its set pieces were strung on long free curves round the sphere that this
+## grip takes flat out with nothing to do). The Span out to the dead reactor, the magnetic Spiral down round it, the Return (a 180 to drift,
+## back under it), the Knot (two loops) straight into the Corkscrew (a double barrel roll), the Wreckers, the Drum (a wall ride once round),
+## the reactor's Shielding coming down, the Vein (a second tunnel, winding), and the Duct across a 180 to drift. The roads between them wind
+## (_ring's weave): bends of about 70 m, flat out but only just. (The Knot, the Corkscrew's second roll and the Drum came in 2026-11-22: user,
+## not "enough crazy tracks or loopty loops or other wild architecture in part 2 and 3".)
 func _stretch_two() -> void:
 	const CORE := Vector3(12.0, 0.0, 56.0)      # the reactor's axis (sky_venue.gd)
 	const SPIRAL_R := 128.0
@@ -313,7 +360,6 @@ func _stretch_two() -> void:
 	_width(HALF_WIDTH)
 	# THE SPIRAL: one and a half turns down round the core, steeply banked and magnetic: glued on, flat out
 	_sector = 3.0
-	_pad(0.0, 3.4)
 	_mag = true
 	_width(12.6)
 	_gate("THE  SPIRAL")
@@ -326,20 +372,38 @@ func _stretch_two() -> void:
 	_mag = false
 	_width(HALF_WIDTH)
 	_sector = 0.0
-	_run(50.0)
+	_run(60.0)
+	# THE RETURN: off the spiral flat out and straight into a 180 to drift, back under it. (The free curve that was here folded back on
+	# itself and made the turn in 12 m.)
+	_width(13.0)
+	_arc(45.0, 180.0, -3.0, 0.22)
+	_props(-1, 6)
+	_width(HALF_WIDTH)
+	_run(40.0)
 	# out under the first stretch, round the sphere's axis, set piece by set piece (waypoints on a ring keep it inside the shell)
-	_ring(150.0, 330.0, 104.0)
+	_frames(2, 60.0, 30.0)
+	_join(Vector3(190.0, 104.0, -200.0), Vector3(0.0, 0.0, -1.0), 0.36, false, 90.0)      # north, winding, to the east of the core
+	_arc(70.0, 60.0, 0.0, 0.26)      # (a free curve straight to the roll's line folded at its end: a 20 m kink)
 	_check()
-	# the barrel roll
+	# THE KNOT: two loops back to back, the second stepping out past the first, and straight on into the Corkscrew (2026-11-22, user:
+	# not "enough crazy tracks or loopty loops ... in part 2 and 3")
 	_mag = true
+	_width(11.0)
+	_run(12.0)
+	_gate("THE  KNOT")
+	_loop(40.0, 26.0)
+	_run(18.0)
+	_loop(40.0, 26.0)
+	_run(24.0)
+	# THE CORKSCREW: the barrel roll, twice over (one roll until 2026-11-22), the second one dropping
 	_width(7.8)
 	_run(10.0)
-	_gate("BARREL  ROLL")
-	_roll(84.0, 1.0, 0.0)
+	_gate("THE  CORKSCREW")
+	_twist(168.0, 0.0, 2.0, -14.0)
 	_run(10.0)
 	_width(HALF_WIDTH)
 	_mag = false
-	_ring(178.0, 380.0, 96.0)
+	_ring(204.0, 385.0, 96.0)      # (192 until the Knot and the Corkscrew came in ahead of it, 2026-11-22)
 	# THE WRECKERS: wrecking balls swinging across the road from a line of gantries
 	_sector = 2.0
 	_gate("THE  WRECKERS")
@@ -349,7 +413,20 @@ func _stretch_two() -> void:
 		_run(32.0)
 	_sector = 0.0
 	_icon(0.0, true)
-	_ring(218.0, 390.0, 86.0)
+	_run(40.0)
+	# THE DRUM: a wall ride, once right round and climbing, the deck stood up at 70 degrees and magnetic (2026-11-22). It comes out over
+	# where it went in.
+	_mag = true
+	_width(12.0)
+	_run(12.0)
+	_gate("THE  DRUM")
+	_arc(66.0, 360.0, 30.0, 1.22, 0.14)
+	_run(12.0)
+	_mag = false
+	_width(HALF_WIDTH)
+	_run(20.0)
+	# off the Drum's top, a falling banked left round toward the core (the ring waypoint that was here came 90 m after the Drum and kinked)
+	_arc(90.0, 70.0, -20.0, 0.28)
 	_item_row()
 	# THE SHIELDING: the reactor's shield plates, hung on a gantry over the road, come down as the field arrives
 	_run(40.0)
@@ -357,73 +434,104 @@ func _stretch_two() -> void:
 	_run(30.0)
 	gantries.append(_b.size() - 1)
 	gantry_style.append(1)
-	_run(140.0, -8.0)
-	_ring(268.0, 400.0, 72.0)
-	# THE DUCT: the road snakes right then left; the Duct goes straight across, magnetic, through a broken pipe
-	_split("THE  DUCT", 1.0, false, _duct)
-	_arc(40.0, -90.0)
-	_run(30.0)
-	_width(12.4)
-	_arc(34.0, 100.0, -3.0, 0.15)
-	_props(-1, 7)
-	_arc(34.0, 80.0, -3.0, 0.15)
+	_run(80.0, -6.0)
+	# THE VEIN: a tunnel winding through a tower, falling
+	_width(9.2)
+	_gate("THE  VEIN")
+	_run(18.0)
+	_tube = true
+	_sector = 4.0
+	_ring(300.0, 400.0, 72.0, 95.0, 230.0)      # (276 until the Drum came in ahead of it)
+	_tube = false
+	_sector = 0.0
 	_width(HALF_WIDTH)
-	_run(30.0)
-	_arc(40.0, -90.0)
+	_run(26.0)
+	# THE DUCT: the road swings out and back, one long 180 to drift; the Duct goes straight across, magnetic, through a broken pipe
+	_split("THE  DUCT", 1.0, false, _duct)
+	_arc(45.0, -90.0, 0.0, 0.16)
+	_run(50.0)
+	_width(13.0)
+	_arc(38.0, 180.0, -3.0, 0.22)
+	_props(-1, 7)
+	_width(HALF_WIDTH)
+	_run(50.0)
+	_arc(45.0, -90.0, 0.0, 0.16)
 	_merge("THE  DUCT")
 	_run(40.0)
 	_check()
 
 
-## Stretch three, the Sump: the Plunge down into the lower hull, a burning ring along the shell, the Foundry presses, the Column again,
-## the Deep (a level lower: the Pit Loop, the Scrapheap branch, the Scaffold coming down, a chicane), and the Last Drop over the pit into
-## the Sump, where it finishes.
+## Stretch three, the Sump (re-cut 2026-11-22): the Plunge (a second magnetic rail, 45 degrees down into the lower hull), the Ceiling (60 m
+## dived upside down), a winding fall along the hull, the Foundry's presses, the Switch (two hairpins to drift), the Pit Loop, the Scrapheap
+## across a 180 to drift, the Maelstrom (a wall ride falling once round), a last winding run, and the Last Drop over the pit to the finish. Cut as repeats of stretch one: the second column, the Scaffold (a third
+## falling gantry) and both chicanes (the weave does their work); and it goes 290 degrees round the hull where it went 425, so the whole
+## run stays near two and a half minutes.
 func _stretch_three() -> void:
-	# THE PLUNGE
+	# THE PLUNGE: a banked left to aim it down the hull (run straight on, it ended against the shell and the road out kinked), then the rail
 	_sector = 0.0
+	_arc(110.0, 60.0, 0.0, 0.3)
+	_run(20.0)
 	_gate("THE  PLUNGE")
-	_pad(0.0, 3.2)
-	_ring(335.0, 470.0, -60.0)
+	_rail = true
+	_run(10.0)
+	_ramp(24.0, 0.0, -1.0)
 	_icon(0.0, false)
-	_ring(380.0, 520.0, -150.0)
+	_ramp(64.0, -1.0, -1.0)
+	_ramp(64.0, -1.0, 0.0)
+	_run(10.0)
+	_rail = false
+	_run(40.0)
 	_icon(-5.0, false)
 	_icon(5.0, false)
-	_item_row()
-	# the furnace ring: along the lower hull, fires below; a chicane
-	_sector = 3.0
-	_width(9.4)
-	_arc(70.0, -30.0)
-	_props(1, 4, 0.55)
-	_arc(70.0, 60.0)
-	_props(-1, 4, 0.55)
-	_arc(70.0, -30.0)
+	# THE CEILING: the deck twists over, dives 60 m upside down, and twists back the same way (2026-11-22)
+	_run(30.0)
+	_mag = true
+	_width(9.0)
+	_run(10.0)
+	_gate("THE  CEILING")
+	_twist(44.0, 0.0, 0.5, -8.0)
+	_frames(3, 26.0, 8.0)
+	_twist(90.0, 0.5, 0.5, -42.0)
+	_twist(44.0, 0.5, 1.0, -10.0)
+	_run(10.0)
+	_mag = false
 	_width(HALF_WIDTH)
-	_ring(422.0, 540.0, -190.0)
+	_icon(0.0, true)
+	_run(30.0)
+	_frames(3, 70.0, 40.0)
+	_ring(420.0, 525.0, -160.0, 85.0)      # (395 until the Ceiling came in ahead of it, 2026-11-22)
+	_item_row()
 	_check()
 	# THE FOUNDRY: presses again, faster
 	_sector = 2.0
 	_gate("THE  FOUNDRY")
 	_run(24.0)
-	for k in 6:
+	for k in 5:
 		_crusher(1.0 if k % 2 == 0 else -1.0, float(k) * 0.33)
 		_run(24.0)
 	_sector = 0.0
 	_item_row()
-	_ring(472.0, 540.0, -205.0)
-	# the Column, once more
-	_width(18.0)
-	_run(36.0)
-	columns.append(_b.size() - 1)
-	_run(44.0)
-	_width(HALF_WIDTH)
-	_ring(512.0, 520.0, -215.0)
-	_check()
-	# THE DEEP (2026-11-19, the user wanted the run longer): most of another lap round the bottom of the hull, a level down
+	_ring(452.0, 540.0, -200.0, 80.0)      # (438 until the Ceiling)
+	# THE SWITCH: two hairpins to drift, in toward the axis and back
+	_gate("THE  SWITCH")
 	_sector = 3.0
-	_ring(556.0, 500.0, -255.0)
+	_width(13.0)
+	_arc(38.0, 180.0, -4.0, 0.22)
+	_props(-1, 6)
+	_width(HALF_WIDTH)
+	_frames(2, 34.0)
+	_run(90.0, -3.0)
+	_width(13.0)
+	_arc(38.0, -180.0, -4.0, 0.22)
+	_props(1, 6)
+	_width(HALF_WIDTH)
+	_sector = 0.0
+	_run(50.0)
+	_ring(486.0, 510.0, -228.0)
+	_check()
+	# the Pit Loop
+	_sector = 3.0
 	_icon(0.0, false)
-	# the Pit Loop, with a booster before it
-	_pad(0.0, 3.2)
 	_mag = true
 	_run(12.0)
 	_gate("THE  PIT  LOOP")
@@ -431,49 +539,40 @@ func _stretch_three() -> void:
 	_run(12.0)
 	_mag = false
 	_sector = 0.0
-	_ring(606.0, 490.0, -272.0)
+	_ring(528.0, 495.0, -262.0, 85.0)
 	_item_row()
-	# THE SCRAPHEAP: the road swings in and back; the branch goes straight over a heap of scrap, a gap in it
+	# THE SCRAPHEAP: the road swings in and back, a 180 to drift; the branch goes straight over a heap of scrap, a gap in it
 	_run(20.0)
 	_split("THE  SCRAPHEAP", -1.0, true, _scrapheap)
-	_arc(40.0, 90.0)
-	_run(30.0)
-	_width(12.4)
-	_arc(34.0, -100.0, 0.0, 0.15)
+	_arc(45.0, 90.0, 0.0, 0.16)
+	_run(50.0)
+	_width(13.0)
+	_arc(38.0, -180.0, 0.0, 0.22)
 	_props(1, 7)
-	_arc(34.0, -80.0, 0.0, 0.15)
 	_width(HALF_WIDTH)
-	_run(30.0)
-	_arc(40.0, 90.0)
+	_run(50.0)
+	_arc(45.0, 90.0, 0.0, 0.16)
 	_merge("THE  SCRAPHEAP")
 	_run(40.0)
-	_ring(668.0, 480.0, -295.0)
-	# THE SCAFFOLD: a crane's scaffold over the road comes down as the field arrives
-	_run(40.0)
-	_gate("THE  SCAFFOLD")
+	# THE MAELSTROM: a wall ride falling once right round, inward (outward it met the dome), and out under where it went in (2026-11-22)
+	_mag = true
+	_width(12.0)
+	_run(12.0)
+	_gate("THE  MAELSTROM")
+	_arc(70.0, 360.0, -34.0, 1.22, 0.14)
+	_run(12.0)
+	_mag = false
+	_width(HALF_WIDTH)
 	_run(30.0)
-	gantries.append(_b.size() - 1)
-	gantry_style.append(0)
-	_run(120.0, -6.0)
+	_frames(3, 80.0, 30.0)
+	_ring(583.0, 480.0, -295.0, 80.0)
 	_icon(-6.0, false)
 	_icon(6.0, false)
-	_ring(712.0, 470.0, -318.0)
 	_check()
-	# a narrow chicane, barrels on the apexes
-	_sector = 2.0
-	_width(9.0)
-	_arc(60.0, 30.0)
-	_props(-1, 4, 0.55)
-	_arc(60.0, -60.0)
-	_props(1, 4, 0.55)
-	_arc(60.0, 30.0)
-	_width(HALF_WIDTH)
-	_sector = 0.0
-	_ring(760.0, 460.0, -332.0)
+	_ring(630.0, 465.0, -330.0, 90.0)
 	_icon(0.0, true)
 	# THE LAST DROP: off a ledge, over the pit, down onto the Sump's floor and the finish
 	_walls(false, false)
-	_pad(0.0, 3.0)
 	_ramp(34.0, 0.0, 0.14)
 	_gate("THE  LAST  DROP")
 	_deck = false
@@ -493,10 +592,11 @@ func _stretch_three() -> void:
 
 
 ## On to a point on a ring round the sphere's axis, `degrees` round it (0 = +z, as yaw), arriving running round it with the axis on the left.
-func _ring(degrees: float, radius: float, y: float) -> void:
+## `bend` > 0: the road winds on the way (_join's weave), its tightest turn about that many metres.
+func _ring(degrees: float, radius: float, y: float, bend: float = 0.0, wave: float = 250.0) -> void:
 	var a := deg_to_rad(degrees)
 	var at := Vector3(radius * sin(a), y, radius * cos(a))
-	_join(at, _fwd(a + PI * 0.5), 0.36, false)
+	_join(at, _fwd(a + PI * 0.5), 0.36, false, bend, wave)
 
 
 ## The Scrapheap: a narrow grating over a heap of scrap, up a ramp, a gap, and a red boost icon on the far side.
@@ -577,6 +677,7 @@ func _build_branch(br: Branch) -> void:
 	_walls(false, false)
 	_deck = true
 	_mag = false
+	_tube = false
 	_add(_tip, 0.0)
 	_gate(br.title)
 	(_recipes[br.title] as Callable).call()
@@ -690,12 +791,26 @@ func _add(p: Vector3, bank: float, up: Vector3 = Vector3.ZERO) -> void:
 	_b.wall_l.append(1 if _wall_l else 0)
 	_b.wall_r.append(1 if _wall_r else 0)
 	_b.deck.append(1 if _deck else 0)
-	_b.mag.append(1 if _mag else 0)
+	_b.mag.append(2 if _rail else (1 if _mag else 0))
+	_b.tube.append(1 if _tube else 0)
 	_b.sector.append(_sector)
 
 
 func _item_row() -> void:
 	item_rows.append(Vector2i(_path_id(), _b.size() - 1))
+
+
+## A frame of light over the road at the last sample (main road only): something close going by, and the race's whoosh.
+func _frame() -> void:
+	if _b == paths[MAIN]:
+		_frame_i.append(_b.size() - 1)
+
+
+## `count` frames, the first `first` metres on from here and `every` metres apart, over the road about to be laid.
+func _frames(count: int, every: float, first: float = 14.0) -> void:
+	if _b == paths[MAIN]:
+		for k in count:
+			_frame_at.append(Vector2(float(_b.size() - 1), first + every * k))
 
 
 func _width(w: float) -> void:
@@ -709,9 +824,17 @@ func _walls(left: bool, right: bool) -> void:
 
 
 func _gate(label: String) -> void:
-	if _b == paths[MAIN]:
-		_gate_i.append(_b.size() - 1)
-		gate_names.append(label)
+	if _b != paths[MAIN]:
+		return
+	var i := _b.size() - 1
+	# one arch to a place: a section that begins at a checkpoint takes the checkpoint's arch and names it (two arches on one spot drew
+	# one sign through the other)
+	if not _gate_i.is_empty() and i - _gate_i[-1] < 8:
+		if gate_names[-1] == "CHECKPOINT":
+			gate_names[-1] = label
+		return
+	_gate_i.append(i)
+	gate_names.append(label)
 
 
 func _check() -> void:
@@ -789,8 +912,9 @@ func _ramp(length_m: float, s0: float, s1: float) -> void:
 	_tip += f * length_m + Vector3.UP * ((s0 + s1) * 0.5 * length_m)
 
 
-## A turn of `degrees` (+ left) on a circle of `radius`, climbing, banked into the turn.
-func _arc(radius: float, degrees: float, climb: float = 0.0, bank: float = 0.0) -> void:
+## A turn of `degrees` (+ left) on a circle of `radius`, climbing, banked into the turn; the bank comes in over the first `ease` of it
+## and goes over the last (a wall ride's is short: on to the wall quickly, held there, and off).
+func _arc(radius: float, degrees: float, climb: float = 0.0, bank: float = 0.0, ease: float = 0.35) -> void:
 	var sg := signf(degrees)
 	var sweep := deg_to_rad(absf(degrees))
 	var centre := _tip + _left(_yaw) * (radius * sg)
@@ -801,7 +925,7 @@ func _arc(radius: float, degrees: float, climb: float = 0.0, bank: float = 0.0) 
 		var yaw := _yaw + sg * sweep * t
 		var p := centre - _left(yaw) * (radius * sg)
 		p.y = y0 + climb * _rise(t, 0)
-		var env := minf(smoothstep(0.0, 0.35, t), 1.0 - smoothstep(0.65, 1.0, t))
+		var env := minf(smoothstep(0.0, ease, t), 1.0 - smoothstep(1.0 - ease, 1.0, t))
 		_add(p, sg * bank * env)
 	_yaw += sg * sweep
 	_tip = centre - _left(_yaw) * (radius * sg)
@@ -825,29 +949,51 @@ func _loop(radius: float, gap: float) -> void:
 ## A heartline roll: over `length_m` the deck twists once (turn +1: its left side goes up first) round a line HEART metres above it, so a craft
 ## on it goes straight on and rolls right over; it drops `climb` on the way.
 func _roll(length_m: float, turn: float, climb: float = 0.0) -> void:
+	_twist(length_m, 0.0, turn, climb)
+
+
+## The general case of _roll (2026-11-22, for the Corkscrew and the Ceiling): straight on, the deck turning round the heart line from `from` to
+## `to` turns (+: its left side up first; 0.5 is upside down). from == to holds it there: a run along the underside.
+func _twist(length_m: float, from: float, to: float, climb: float = 0.0) -> void:
 	const HEART := 0.95      # (the craft's centre of mass rides this high: on the heart line it is turned over without being swung)
 	var f := _fwd(_yaw)
 	var n := ceili(length_m / STEP)
-	var base := _tip
+	var base := _tip + Vector3.UP.rotated(f, TAU * from) * HEART - Vector3.UP * HEART
 	for i in range(1, n + 1):
 		var t := float(i) / n
 		var u := t * t * (3.0 - 2.0 * t)
-		var up := Vector3.UP.rotated(f, turn * TAU * u)
+		var up := Vector3.UP.rotated(f, TAU * lerpf(from, to, u))
 		var axis := base + f * (length_m * t) + Vector3.UP * (HEART + climb * u)
 		_add(axis - up * HEART, 0.0, up)
-	_tip = base + f * length_m + Vector3.UP * climb
+	_tip = _b.pos[_b.size() - 1]      # (the deck's own line: upside down it rides two heart heights over the road's)
 
 
 ## A free curve to a point and heading (banked from its own curvature).
-func _join(to: Vector3, out_dir: Vector3, handle: float, close: bool) -> void:
+func _join(to: Vector3, out_dir: Vector3, handle: float, close: bool, bend: float = 0.0, wave: float = 250.0) -> void:
 	var end := out_dir.normalized()
 	var span := _tip.distance_to(to)
 	var a := _tip + _fwd(_yaw) * (span * handle)
 	var b := to - end * (span * handle)
 	var n := ceili(span * 1.2 / STEP)
+	# the weave (bend > 0): the road winds either side of the curve, its tightest turn about `bend` metres, an S about every `wave` metres.
+	# Whole half-waves, so it is back on the line at the far end; the first and last half-wave grow and fade, so both ends keep their
+	# headings and nothing kinks (a sharper fade left 20 m kinks where it ended).
+	var halves := maxi(3, roundi(2.0 * span * 1.06 / wave)) if bend > 0.0 and span > wave else 0
+	var swing := 0.0
+	if halves > 0:
+		var actual := 2.0 * span * 1.06 / halves
+		swing = minf(actual * actual / (39.5 * bend), 26.0)
 	_auto = true
 	for i in range(1, n if close else n + 1):
-		_add(_tip.bezier_interpolate(a, b, to, float(i) / n), 0.0)
+		var t := float(i) / n
+		var at := _tip.bezier_interpolate(a, b, to, t)
+		if halves > 0:
+			var ahead := _tip.bezier_interpolate(a, b, to, minf(1.0, t + 0.01)) - _tip.bezier_interpolate(a, b, to, maxf(0.0, t - 0.01))
+			var side := Vector3(ahead.z, 0.0, -ahead.x).normalized()
+			var u := clampf(minf(t, 1.0 - t) * halves, 0.0, 1.0)
+			var fade := u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+			at += side * (swing * sin(PI * halves * t) * fade)
+		_add(at, 0.0)
 	_auto = false
 	_tip = to
 	_yaw = atan2(end.x, end.z)
@@ -929,7 +1075,7 @@ func _lines(p: Path) -> void:
 		var limit := 92.0
 		if bend > MU_AI * DF_AI + 0.0005:
 			limit = minf(limit, sqrt(grip / (bend - MU_AI * DF_AI)))
-		if p.mag[i] == 1:
+		if p.mag[i] != 0:
 			limit = maxf(limit, 50.0)
 		p.pace[i] = limit
 	for _lap in (2 if p.closed else 1):
@@ -1018,6 +1164,10 @@ func _build_deck(p: Path, path_id: int) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://levels/sky_sphere/sky_road.gdshader")
 	SkyLook.road_textures(material)
+	SkyLook.paint(material)      # the sky the wet deck carries, and the level's haze
+	material.set_shader_parameter(&"line_col", SkyLook.v3(SkyLook.WINDOW_WHITE))
+	material.set_shader_parameter(&"strip_col", SkyLook.v3(SkyLook.WINDOW_CYAN))
+	material.set_shader_parameter(&"danger_col", SkyLook.v3(SkyLook.BEACON))
 	const CHUNK := 60
 	var last := p.size() - (0 if p.closed else 1)
 	for first in range(0, last, CHUNK):
@@ -1029,7 +1179,7 @@ func _build_deck(p: Path, path_id: int) -> void:
 			if p.deck[i] == 0 or p.deck[j] == 0:
 				continue
 			any = true
-			var hot := float(p.mag[i]) * 0.5 + (0.25 if path_id != MAIN else 0.0)
+			var hot := float(mini(p.mag[i], 1)) * 0.5 + (0.25 if path_id != MAIN else 0.0)
 			_strip(p, mesh, i, j, [-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], Vector3.UP, 0.0, hot)
 			for side: float in [1.0, -1.0]:
 				var walled := (p.wall_l[i] if side > 0.0 else p.wall_r[i]) == 1
@@ -1093,7 +1243,7 @@ func _build_hoops(p: Path) -> void:
 	var beacons: Array[Transform3D] = []
 	var k := 0
 	for i in p.size():
-		if p.mag[i] == 0:
+		if p.mag[i] != 1:
 			continue
 		k += 1
 		if k % 6 != 0:
@@ -1116,7 +1266,71 @@ func _build_hoops(p: Path) -> void:
 	SkyGeometry.boxes(self, SkyGeometry.light(SkyLook.BEACON, 1.6), beacons)
 
 
+## A tunnel's shell: both walls from the deck to the roof, the roof, and the ledge behind each barrier (sky_road.gdshader draws the
+## lining and its ribs of light; sky_city.gd builds the tower it runs through).
+func _build_tubes(p: Path) -> void:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://levels/sky_sphere/sky_road.gdshader")
+	SkyLook.road_textures(material)
+	SkyLook.paint(material)
+	material.set_shader_parameter(&"line_col", SkyLook.v3(SkyLook.WINDOW_WHITE))
+	material.set_shader_parameter(&"strip_col", SkyLook.v3(SkyLook.WINDOW_CYAN))
+	material.set_shader_parameter(&"danger_col", SkyLook.v3(SkyLook.BEACON))
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var any := false
+	var from := -1
+	for i in p.size() - 1:
+		if p.tube[i] == 0 or p.tube[i + 1] == 0:
+			if from >= 0 and p == paths[MAIN]:
+				tube_s.append(Vector2(p.metres[from], p.metres[i]))
+			from = -1
+			continue
+		if from < 0:
+			from = i
+		any = true
+		for side: float in [1.0, -1.0]:
+			_strip(p, mesh, i, i + 1, [side, 0.42, WALL_H], [side, TUBE_SIDE, WALL_H], Vector3.UP, 2.0, 0.0)
+			_strip(p, mesh, i, i + 1, [side, TUBE_SIDE, 0.0], [side, TUBE_SIDE, TUBE_H], Vector3.LEFT * side, 6.0, 0.0)
+		_strip(p, mesh, i, i + 1, [-1.0, TUBE_SIDE, TUBE_H], [1.0, TUBE_SIDE, TUBE_H], Vector3.DOWN, 7.0, 0.0)
+	if any:
+		mesh.index()
+		mesh.generate_tangents()
+		SkyGeometry.part(self, mesh.commit(), material)
+
+
+## The frames of light over the road: two posts, a beam, and a bar of light under it.
+func _build_frames() -> void:
+	var m := paths[MAIN]
+	var steel: Array[Transform3D] = []
+	var bars: Array[Transform3D] = []
+	var tips: Array[Transform3D] = []
+	for i: int in _frame_i:
+		if m.deck[i] == 0 or m.tube[i] == 1:
+			continue
+		frames_s.append(m.metres[i])
+		var fr := m.frames[i]
+		var l := m.wl[i] + 1.3
+		var r := -(m.wr[i] + 1.3)
+		const H := 8.2
+		steel.append(SkyGeometry.beam(fr * Vector3(l, -0.4, 0.0), fr * Vector3(l, H, 0.0), 0.5, 0.7))
+		steel.append(SkyGeometry.beam(fr * Vector3(r, -0.4, 0.0), fr * Vector3(r, H, 0.0), 0.5, 0.7))
+		steel.append(SkyGeometry.beam(fr * Vector3(l + 0.4, H, 0.0), fr * Vector3(r - 0.4, H, 0.0), 0.9, 0.7))
+		bars.append(SkyGeometry.box_at(fr * Vector3((l + r) * 0.5, H - 0.42, 0.0), Vector3(l - r - 3.0, 0.14, 0.3), fr.basis))
+		for x: float in [l, r]:
+			tips.append(SkyGeometry.box_at(fr * Vector3(x, H + 0.5, 0.0), Vector3(0.3, 0.3, 0.3), fr.basis))
+			bars.append(SkyGeometry.box_at(fr * Vector3(x - signf(x) * 0.3, H * 0.5, 0.0), Vector3(0.1, H * 0.7, 0.16), fr.basis))
+	if steel.is_empty():
+		return
+	SkyGeometry.boxes(self, SkyLook.steel(), steel)
+	SkyGeometry.boxes(self, SkyLook.light(SkyLook.WINDOW_WHITE, 2.4), bars)
+	SkyGeometry.boxes(self, SkyLook.light(SkyLook.BEACON, 2.2), tips)
+
+
+## (The course has no boost pads since 2026-11-22: speed comes from the throttle and the player's own boost. _pad() still places one.)
 func _build_pads() -> void:
+	if pads.is_empty():
+		return
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://levels/sky_sphere/sky_pad.gdshader")
 	material.set_shader_parameter(&"glow", SkyLook.BOOST_PAD)

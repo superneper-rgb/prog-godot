@@ -3950,7 +3950,7 @@ func _tick_out(dt: float) -> void:
 		if not Game.story_get("ufEscaped"):
 			Game.story_set("ufEscaped")
 		audio.music_stop(2.0)
-		Game.call_deferred(&"enter_level", "hub", "")      # (where that gate really goes is a level that is not made yet)
+		Game.call_deferred(&"enter_level", "swamp", "portal")      # through SERN's gate into the swamp, where the train crashes (levels/swamp/sw_crash.gd; was the hub until 2026-11-26)
 
 
 # ---- you ---------------------------------------------------------------------------------------------------------------------------------------------------------------------

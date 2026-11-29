@@ -5,6 +5,7 @@ extends Node3D
 ## camera guy for a day, reads the sponsor in his fake accent, and wants in to the FOINT Pervert Palace site; he hands over the stream camera (npcs/sambo/stream_cam.gd) and goes to wait at the
 ## site's gate. There X ("GO IN WITH SAMBO") plays the walk in (WalkIn: the gate swings open, the camera tilts up the tower, black) and the Pervert Palace level loads with no loading card; its own
 ## arrival shot (levels/palace/palace_cines.gd) takes it from there. After the mission (samboDone) he is back on the quay, streaming as ever.
+## Played as Tommy, he has his own lines for him (SamboLines.as_played; roasted walking past too, T_PASS) and Tommy only stares where Prog would answer.
 ## Also here: the site itself as the city sees it (levels/palace/palace_site.gd built without its insides: no lights of its own, the hoarding and the shut gate solid), and the quay opened to it:
 ## the railing along the lot taken out of the district's merged meshes and colliders, as the Pervert Palace level's own quay has it.
 
@@ -27,6 +28,8 @@ const SPECIES := {"hotdog": "s_sp_hotdog", "twohead": "s_sp_twohead", "tvbot": "
 	"brainjar": "s_sp_brainjar", "ufo": "s_sp_ufo"}
 const DETAIL_RANGE := {"Cables": 110.0, "Rebar": 110.0, "Rigging": 110.0, "Pendants": 110.0, "BasketCable": 110.0, "PalletCable": 110.0, "Cage": 150.0, "Tubes": 170.0,
 	"Boards": 170.0, "Blocks": 150.0}
+## Played as Tommy (user, 2026-11-21): roasts of him as he walks past, now and then in place of a townsperson's (_lines)
+const T_PASS: Array[String] = ["t_pass_02", "t_pass_03", "t_pass_05", "t_pass_06", "t_pass_07"]      # (the user cut 01 "zero jawline", 04 "laundry pod", 08 "NDA")
 const PITCH: Array[String] = ["s_pitch_01", "p_pitch_01", "s_pitch_02", "p_pitch_02", "s_pitch_03", "p_pitch_03", "s_ad_01", "s_ad_02", "s_pitch_04", "s_pitch_05", "p_pitch_04",
 	"s_pitch_06", "s_pitch_07"]
 
@@ -37,12 +40,18 @@ var talker: Dictionary = {}
 var target: Target
 var walk: WalkIn
 var cam: StreamCam = null
+var chat: StreamChat = null       # his stream, for the sponsor read seen through his phone (made when it starts)
+var filter: RastaFilter = null    # the cheap face filter on the fake-accent line
+var _sel_shot := View.Shot.new()
+var _sel_on := false
+var _sel_pos := Vector3.ZERO
 var pos := Vector3.ZERO
 var yaw := 0.0
 var state := &"roam"              # roam: pacing the quay; to_gate: off to the gate after the pitch; gate: waiting there; in: the walk in
 var _dir := 1.0                   # which way along the quay
 var _pause := 0.0                 # standing still this long (the end of his stretch, a roast)
 var _line_t := 5.0
+var _gate_n := 0                  # lines said at the gate (every third one is at his camera guy)
 var _voice: Sfx.SpatialVoice = null
 var _said := {}
 var _bump_t := 0.0
@@ -86,7 +95,7 @@ func _build(level: HubLevel) -> void:
 	talker = Game.dialogue.add_talker({"id": "sambo_fenrir", "name": "SAMBO FENRIR", "x": pos.x, "y": GY, "z": pos.z, "yaw": yaw, "radius": 2.4, "color": "#ff7bd5",
 		"lines": _talk_lines, "actor": self, "active": func() -> bool: return state == &"roam" and not Game.story_get(MET) and not Game.story_get(DONE),
 		"shot": {"cam_dist": 3.4, "cam_y": 1.3, "look_y": 1.0, "look_side": 0.5, "spot_fwd": 1.5, "spot_side": 0.8},
-		"on_end": func(_d: Dictionary) -> void: _met()})
+		"camera": _selfie_shot, "on_end": func(_d: Dictionary) -> void: _met()})
 	level.actions.append({"x": GATE_AT.x, "z": GATE_AT.y, "label": "GO IN WITH SAMBO",
 		"active": func(p: Player) -> bool: return state == &"gate" and absf(p.y - GY) < 1.5 and U.hyp(p.x - GATE_AT.x, p.z - GATE_AT.y) < 2.4,
 		"run": func() -> void: _walk_in()})
@@ -297,16 +306,22 @@ func _to_gate(dt: float) -> void:
 	_turn_to(atan2(to.x, to.z), dt, 8.0)
 
 
-## At the gate, facing the street and filming himself; now and then he hurries his camera guy
+## At the gate, facing the street and filming himself: roasting whoever walks past and streaming at chat, and every third line or so hurrying his camera guy. (User, 2026-11-20:
+## "Sambo says like the same 3 lines over and over, I know he has more... the other ones were very funny and should be said more often". Waiting here he only ever said "camera
+## guy?" and "meet me at the site" in turn, and "personal space" when bumped; his roasts and his patter were only on the stretch he paced before the pitch.)
 func _at_gate(dt: float, P: Player) -> void:
 	body.speed = 0.0
 	if _near:
 		_turn_to(atan2(P.x - pos.x, P.z - pos.z), dt)
-	else:
+	elif _gest_t <= 0.0:
 		_turn_to(-PI / 2.0, dt, 3.0)
 	if _line_t <= 0.0 and _can_talk(P, 26.0):
-		var id := "s_climb_12" if int(_said.get("s_climb_12", 0)) <= int(_said.get("s_pitch_07", 0)) else "s_pitch_07"
-		_line_t = say(id) + _rng.randf_range(10.0, 15.0)
+		_gate_n += 1
+		if _gate_n % 3 == 1 or _near:
+			var id := "s_climb_12" if int(_said.get("s_climb_12", 0)) <= int(_said.get("s_pitch_07", 0)) else "s_pitch_07"
+			_line_t = say(id) + _rng.randf_range(7.0, 11.0)
+		else:
+			_lines(P)
 
 
 func _can_talk(P: Player, reach: float) -> bool:
@@ -321,7 +336,16 @@ func _can_talk(P: Player, reach: float) -> bool:
 func _lines(P: Player) -> void:
 	if _line_t > 0.0 or not _can_talk(P, 24.0):
 		return
-	var who: CityCrowd.Person = _victim() if _rng.randf() < 0.6 else null
+	if Game.char_pick == "tommy" and not _near and _rng.randf() < 0.4 and _in_front(P.x, P.z, 9.0):      # Tommy walking past him gets roasted too
+		var tdur := say(_least(T_PASS))
+		body.look_at_point(P.x, P.z)
+		body.gesture = &"point"
+		body.point_at = Vector3(P.x, GY + 0.7, P.z)
+		_gest_t = tdur
+		_pause = maxf(_pause, tdur * 0.7)
+		_line_t = tdur + _rng.randf_range(6.0, 10.0)
+		return
+	var who: CityCrowd.Person = _victim() if _rng.randf() < 0.75 else null      # (was 0.6, and a victim within 6 m: his roasts, the funnier half of what he says, came up rarely)
 	if who != null:
 		var id := String(SPECIES.get(who.skin_id, ""))
 		if id == "" or int(_said.get(id, 0)) > 0 and _rng.randf() < 0.6:
@@ -337,21 +361,29 @@ func _lines(P: Player) -> void:
 		_line_t = say(_least(ROAM)) + _rng.randf_range(7.0, 12.0)
 
 
-## the nearest townsperson up and about within a few metres in front of him
+## a point within `reach` m in front of him or beside him (as _victim judges it)
+func _in_front(px: float, pz: float, reach: float) -> bool:
+	var dx := px - pos.x
+	var dz := pz - pos.z
+	var dd := sqrt(dx * dx + dz * dz)
+	return dd < reach and dd > 0.6 and (dx * sin(yaw) + dz * cos(yaw)) > -0.2 * dd
+
+
+## the nearest townsperson up and about within 8.5 m in front of him or beside him
 func _victim() -> CityCrowd.Person:
 	if lv.life == null:
 		return null
 	var fx := sin(yaw)
 	var fz := cos(yaw)
 	var best: CityCrowd.Person = null
-	var bd := 6.0
+	var bd := 8.5
 	for f: CityCrowd.Person in lv.life.crowd.folk:
 		if f.down >= 0.0 or f.flee > 0.0:
 			continue
 		var dx := f.x - pos.x
 		var dz := f.z - pos.z
 		var dd := sqrt(dx * dx + dz * dz)
-		if dd < bd and dd > 0.6 and (dx * fx + dz * fz) > 0.25 * dd:
+		if dd < bd and dd > 0.6 and (dx * fx + dz * fz) > -0.2 * dd:
 			bd = dd
 			best = f
 	return best
@@ -404,13 +436,27 @@ func _talk_lines() -> Array:
 		out.append(_line("s_bump"))
 		_bumped = false
 	for id: String in PITCH:
-		out.append(_line(id))
+		var L := _line(id)
+		if L.is_empty():
+			continue
+		if SamboLines.who(id) == "PROG" and not L.has("who"):      # (played as Tommy, Sambo answers in Prog's place: Tommy stares first, so the line reads as Sambo filling his silence)
+			out.append(SamboLines.silent_beat())
+		out.append(L)
 	return out
 
 
+## A line of the talk as it is said to whoever is playing (SamboLines.as_played): played as Tommy, Sambo's own version, Tommy's silent stare in place of Prog's answers, or
+## nothing ({}). Its `id` stays the line's own, for the gestures below and what he has said.
 func _line(id: String) -> Dictionary:
-	var L := {"text": SamboLines.text(id), "clip": SamboLines.DIR + id + ".wav", "id": id}
-	if SamboLines.who(id) == "PROG":
+	var sid := SamboLines.as_played(id)
+	if sid == "":
+		return {}
+	if sid == "...":
+		var b := SamboLines.silent_beat()
+		b["id"] = id
+		return b
+	var L := {"text": SamboLines.text(sid), "clip": SamboLines.DIR + sid + ".wav", "id": id}
+	if SamboLines.who(sid) == "PROG":
 		L["who"] = Dialogue.player_name()
 	if id.begins_with("s_ad_"):
 		L["wave"] = true      # the sponsor read: the stick swung about
@@ -451,9 +497,69 @@ func on_line(L: Dictionary) -> void:
 		body.gesture = &""
 	if L.get("camera", false) and cam == null and Game.animator != null:
 		cam = StreamCam.wear(Game.animator)
+	var id := String(L.get("id", ""))
+	_stream(id.begins_with("s_ad_"), id)
+
+
+## The sponsor read (user, 2026-11-19): seen through his own phone on the stick, the stream's frame and chat over it, like the finale's stream shots; on the fake-accent line a cheap
+## rasta face filter pops onto him. "Real talk" after it is the ordinary talk shot again.
+func _stream(on: bool, id: String) -> void:
+	if on and chat == null:
+		chat = StreamChat.new()
+		add_child(chat)
+		filter = RastaFilter.new()
+		add_child(filter)
+	if chat == null:
+		return
+	if on and not _sel_on:
+		_sel_pos = body.phone_xf().origin
+		chat.show_chat(true)
+		chat.set_mood(&"start", 3.0)      # (the stream opening: "hype" is the climb's)
+		chat.pov(true)
+		chat.push("rasta_pasta_fan", "RASTA PASTA LETS GOOOO")
+		chat.push("dave_wants_refund", "is this an ad")
+	elif not on and _sel_on:
+		chat.show_chat(false)
+		chat.pov(false)
+	_sel_on = on
+	if id == "s_ad_02":
+		filter.show_on(_face_on_screen)
+		chat.push("xX_SamboHater_Xx", "WHAT IS THAT FILTER")
+		chat.push("chat_is_this_real", "bro the accent")
+		chat.push("uncle_vibes", "filter cant even find his face LMAO")
+	else:
+		filter.off()
+
+
+## His own phone's view of him (the talker's `camera`), held a little steadier than the stick swings, or null for the usual talk shot
+func _selfie_shot() -> View.Shot:
+	if not _sel_on:
+		return null
+	var X := body.phone_xf()
+	var face := body.head_world()      # (the suit's face, eye height; the pilot sits in the open hatch above it)
+	var want := X.origin + (face - X.origin).normalized() * 0.06      # (just in front of the lens)
+	_sel_pos = _sel_pos.lerp(want, 1.0 - exp(-Game.frame_real_dt * 9.0))
+	_sel_shot.pos = _sel_pos
+	_sel_shot.look = face + Vector3(0.0, -0.1, 0.0)      # (aimed under the face: the head sits high in the frame, clear of the talk box)
+	_sel_shot.fov = 62.0
+	return _sel_shot
+
+
+## Where his face is on screen and how big (the filter's tracker): [centre, pixels per metre], or [] off screen
+func _face_on_screen() -> Array:
+	var c := get_viewport().get_camera_3d()
+	if c == null:
+		return []
+	var f := body.head_world()
+	if c.is_position_behind(f):
+		return []
+	var p := c.unproject_position(f)
+	var q := c.unproject_position(f + c.global_transform.basis.x * 0.2)
+	return [p, p.distance_to(q) / 0.2]
 
 
 func _met() -> void:
+	_stream(false, "")
 	Game.story_set(MET)
 	body.wave = 0.0
 	body.gesture = &""
@@ -464,7 +570,8 @@ func _met() -> void:
 
 ## Say a line (assets/sfx/sambo/<id>.wav) from his mouth, with its subtitle when Prog can hear it
 func say(id: String, gain: float = 1.3) -> float:
-	var st := SamboLines.clip(id)
+	var sid := SamboLines.as_played(id)      # (played as Tommy, his own version of the line: npcs/sambo/sambo_lines.gd)
+	var st := SamboLines.clip(sid) if sid != "" and sid != "..." else null
 	if st == null:
 		return 0.0
 	if _voice != null and _voice.player != null and _voice.player.playing:
@@ -474,7 +581,7 @@ func say(id: String, gain: float = 1.3) -> float:
 	var dur := st.get_length()
 	var P := Game.player
 	if Game.hud != null and P != null and m.distance_to(Vector3(P.x, P.y, P.z)) < 30.0:
-		Game.hud.subtitle({"name": "SAMBO", "text": SamboLines.text(id), "dur": dur})
+		Game.hud.subtitle({"name": "SAMBO", "text": SamboLines.text(sid), "dur": dur})
 	_said[id] = int(_said.get(id, 0)) + 1
 	body.talking = true
 	get_tree().create_timer(dur, false).timeout.connect(func() -> void:

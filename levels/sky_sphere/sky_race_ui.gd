@@ -1,8 +1,8 @@
 class_name SkyRaceUi
 extends Control
-## The concourse's phosphor ticket terminal and the saucer's race instruments: speed, the boost meter (its segments grow with takedowns),
-## the drift's mini-turbo colour, place, lap, takedowns, the item slot, and the callouts (TAKEDOWN, NEAR MISS, WRECKED...). Callouts and the
-## item slot added 2026-11-18.
+## The concourse's phosphor ticket terminal and the saucer's race instruments: speed, the boost tank (three cells), the drift's mini-turbo
+## colour, place, checkpoints, takedowns, the item slot, the callouts (TAKEDOWN, NEAR MISS...), and the speed on the glass (sky_rush.gdshader:
+## the picture smearing outward, streaks of air, the rim flashing on a hit). Callouts and the item slot added 2026-11-18, the rush 2026-11-21.
 
 const INK := Color("05241b")
 const SCREEN := Color("071911")
@@ -15,6 +15,9 @@ const CABINET: Texture2D = preload(CrtKit.ART_PATH)
 var selecting := false
 var race: SkyRace
 var _routes: Array[PackedVector2Array] = []
+var _rush: ColorRect
+var _rush_look: ShaderMaterial
+var _rush_speed := 0.0
 const TIER: Array[Color] = [Color("fff0c0"), Color("55c8ff"), Color("ffa040"), Color("c070ff")]
 
 
@@ -22,6 +25,15 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_routes = race.course.route_map()
+	_rush_look = ShaderMaterial.new()
+	_rush_look.shader = preload("res://levels/sky_sphere/sky_rush.gdshader")
+	_rush = ColorRect.new()
+	_rush.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_rush.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rush.show_behind_parent = true
+	_rush.material = _rush_look
+	_rush.hide()
+	add_child(_rush)
 	hide()
 
 
@@ -30,6 +42,15 @@ func refresh(ticket: bool) -> void:
 	visible = (ticket or race.on) and Game.started and not Game.paused
 	if visible:
 		queue_redraw()
+	# the speed on the glass: from 200 km/h up, all of it by 330; a boost on top; off when there is nothing to show (it reads the whole screen)
+	var racing := visible and race.on and not ticket and not race.results
+	_rush_speed = U.damp(_rush_speed, smoothstep(200.0, 330.0, float(race.speed_kmh())) if racing else 0.0, 4.0, Game.frame_real_dt)
+	var rush_on := racing and (_rush_speed > 0.01 or race.boost > 0.01 or race.flash > 0.01)
+	_rush.visible = rush_on
+	if rush_on:
+		_rush_look.set_shader_parameter(&"speed", _rush_speed)
+		_rush_look.set_shader_parameter(&"boost", race.boost)
+		_rush_look.set_shader_parameter(&"hit", race.flash)
 
 
 func _draw() -> void:
@@ -109,8 +130,6 @@ func _course_map(box: Rect2) -> void:
 
 func _instruments() -> void:
 	var speed := race.speed_kmh()
-	var velocity := smoothstep(170.0, 470.0, float(speed))
-	_speed_lines(velocity)
 	var unit := clampf(size.y / 1080.0, 0.55, 1.6)
 	var mono := CrtTheme.font(&"vt323")
 	var display := CrtTheme.font(&"orb700")
@@ -125,7 +144,7 @@ func _instruments() -> void:
 		draw_rect(Rect2(250.0, 58.0, 68.0, 4.0), TIER[tier])
 	elif race.draft > 0.3:
 		CrtTheme.draw_right(self, mono, 318.0, 51.0, "DRAFT", 25, HOT)
-	# the boost meter: one cell per segment it has grown to, filled to what is left
+	# the boost tank: three cells, filled to what is left
 	var burning := race.boosting()
 	var meter_color := HOT if burning else (GREEN if race.meter() >= 1.0 else DIM)
 	if race.overcharged():
@@ -239,27 +258,6 @@ func _pod(dimensions: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, dimensions), Color(0.013, 0.045, 0.037, 0.88))
 	draw_rect(Rect2(Vector2.ZERO, dimensions), EDGE, false, 1.65)
 	draw_line(Vector2(0.0, 0.0), Vector2(44.0, 0.0), GREEN, 2.5)
-
-
-func _speed_lines(velocity: float) -> void:
-	if velocity < 0.01 and race.flash < 0.02:
-		return
-	var boost := race.boost
-	var clock := Game.time * (0.82 + boost * 0.68)
-	var middle := size * Vector2(0.5, 0.46)
-	var reach := size * Vector2(0.58, 0.68)
-	for i in 36:
-		var phase := fposmod(clock + i * 0.618, 1.0)
-		var angle := float(i) * 2.39996
-		var aim := Vector2(cos(angle), sin(angle)) * reach
-		var begin := 0.62 + phase * 0.45
-		var end := begin + (velocity * 0.09 + boost * 0.14) * (0.52 + 0.48 * phase)
-		var alpha := sin(phase * PI) * (velocity * 0.19 + boost * 0.24)
-		var streak := Color(0.57, 0.88, 1.0, alpha)
-		draw_line(middle + aim * begin, middle + aim * end, streak, 1.0 + boost * 0.9, true)
-	if race.flash > 0.0:
-		var edge := Color(1.0, 0.43, 0.13, race.flash * 0.48)
-		draw_rect(Rect2(Vector2(9, 9), size - Vector2(18, 18)), edge, false, 3.0)
 
 
 static func _placing(place: int) -> String:

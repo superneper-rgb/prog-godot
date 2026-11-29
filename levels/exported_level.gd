@@ -90,6 +90,11 @@ func _build_world_fields() -> void:
 	var w: Variant = info.get("water")
 	if w is Dictionary:
 		world.water = ExportedGrids.Water.new(w)
+		# its quay ladders are World ladders like any other (2026-11-22): climb out of the water, or down into it from the quay. Their feet are under the surface.
+		var lv: float = float(world.water.level) if world.water.level != null else -INF
+		for L: Dictionary in world.water.ladders:
+			var top := float(L.top)
+			world.add_ladder(Vector3(float(L.x), (lv if lv > -INF else top - 3.0) - 1.5, float(L.z)), Vector3(float(L.fx), 0.0, float(L.fz)), top)
 	var cz: Variant = info.get("camera_zone")
 	if cz is Dictionary and (cz as Dictionary).has("grid"):
 		var g := ExportedGrids.Sparse.new((cz as Dictionary)["grid"])

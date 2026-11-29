@@ -11,6 +11,7 @@ const THIGH := 0.15
 const SHIN := 0.2
 const FOOT_R := 0.26           # where the feet stand, from the stump's middle
 const STAND := 0.24            # how far under the hips the feet are when it stands
+const SWING := 0.1             # how far a foot swings fore and aft of its hip (walking, stride 1)
 
 var out := 0.0
 var step := 0.0
@@ -107,12 +108,19 @@ func pose() -> void:
 		var dir := Vector3(sin(a), 0.0, cos(a))
 		var hip := Vector3(0.0, HIP_Y, 0.0) + dir * HIP_R
 		var grow := clampf(k * 1.4 - i * 0.07, 0.0, 1.0)      # (they come out one after another)
+		_thighs[i].visible = grow > 0.02
+		_shins[i].visible = grow > 0.02
+		_knees[i].visible = grow > 0.02
+		_feet[i].visible = grow > 0.02
+		if grow <= 0.02:
+			continue      # (a leg not out yet has no length: its knee would divide by zero; that was the finale's "non-finite normalize" warning in PalaceKit.span)
 		var l1 := THIGH * grow
 		var l2 := SHIN * grow
-		# the foot: out on its circle and down under the hips; walking, the two tripods swing in turn
+		# the foot: out on its circle and down under the hips; walking, the two tripods swing in turn. A lifted foot swings forward, a planted one slides back under the
+		# body (it was the other way round: the feet went back through the air and forward on the ground, a moonwalk). One step cycle carries the head 4 * SWING * stride.
 		var ph := step * TAU + (PI if i % 2 == 1 else 0.0)
-		var lift := maxf(0.0, sin(ph)) * 0.06 * stride
-		var swing := cos(ph) * 0.07 * stride
+		var lift := maxf(0.0, sin(ph)) * 0.07 * stride
+		var swing := -cos(ph) * SWING * stride
 		var r := lerpf(FOOT_R, FOOT_R * 1.35, brace)
 		r = lerpf(r, HIP_R + 0.03, tuck)
 		var foot := Vector3(0.0, HIP_Y, 0.0) + dir * r + Vector3(0.0, -lerpf(STAND, 0.05, tuck) * grow + lift, 0.0) + Vector3(0.0, 0.0, swing)
@@ -132,7 +140,3 @@ func pose() -> void:
 		_member(_shins[i], knee, tip, 0.009)
 		_knees[i].transform = Transform3D(Basis().scaled(Vector3.ONE * 0.016), knee)
 		_feet[i].transform = PalaceKit.span(tip - Vector3(0.0, 0.01, 0.0), tip + Vector3(0.0, 0.035, 0.0), 0.011, 0.011)      # (the cone's point down)
-		_thighs[i].visible = grow > 0.02
-		_shins[i].visible = grow > 0.02
-		_knees[i].visible = grow > 0.02
-		_feet[i].visible = grow > 0.02

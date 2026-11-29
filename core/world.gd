@@ -131,8 +131,28 @@ class Solid:
 		return top
 
 
+## Something to climb (new in the Godot port, 2026-11-22: every climbable ladder in every level is one of these, the harbour's quay ladders included).
+## The climber faces f (into the rungs); x, z is the rung face's centre at the foot. A ladder leant against something runs `lean` metres along f per metre of rise.
+## Climbing past `top` is the ledge pull-up onto whatever is there (none: the climber stops at the top rung).
+class Ladder:
+	var x := 0.0
+	var z := 0.0
+	var fx := 0.0
+	var fz := 1.0
+	var bottom := 0.0
+	var top := 1.0
+	var lean := 0.0
+	var half := 0.3          # half its width
+
+	## the rung face's centre at height y
+	func at(y: float) -> Vector2:
+		var d := lean * clampf(y - bottom, 0.0, top - bottom)
+		return Vector2(x + fx * d, z + fz * d)
+
+
 var solids: Array[Solid] = []
 var cam_solids: Array[Solid] = []
+var ladders: Array[Ladder] = []
 var spawn := {"x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0}
 
 # things a level can set on its world (same meanings as the JS world's optional fields)
@@ -150,6 +170,7 @@ var pickup_spots: Variant = null         # [[x, z] or [x, z, y], ...]: ammo pods
 var projectile_floor_y := 0.02           # height below which a rocket / stone / bolt counts as having hit the ground
 var projectile_floor_at: Callable        # (x, z) -> that height, for a world whose ground is not one level (the hub's FOINT CITY)
 var drone_leash := false                 # levels over a void / magma: open air with no floor under it counts as a wall for a Gun Drone
+var kick_zones: Array[AABB] = []         # Config.wall_jump: the walls he can kick off are the ones inside these boxes; empty = every wall
 
 var _space: RID
 var _fields: Array[Solid] = []
@@ -196,6 +217,37 @@ func dispose() -> void:
 		PhysicsServer3D.free_rid(_sph[k])
 	_cyl.clear()
 	_sph.clear()
+
+
+## A climbable ladder: foot is the rung face's centre at the bottom, f the way a climber faces (made level and unit here), top the lip it climbs onto.
+## A leant ladder: give its head's rung-face centre as `head` instead of 0 lean (its height is the ladder's top rail, not the lip).
+func add_ladder(foot: Vector3, f: Vector3, top: float, head: Variant = null, half: float = 0.3) -> Ladder:
+	var L := Ladder.new()
+	var d := Vector2(f.x, f.z).normalized()
+	L.x = foot.x
+	L.z = foot.z
+	L.fx = d.x
+	L.fz = d.y
+	L.bottom = foot.y
+	L.top = top
+	L.half = half
+	if head is Vector3:
+		var hd: Vector3 = head - foot
+		L.lean = (hd.x * d.x + hd.z * d.y) / maxf(0.01, hd.y)
+	ladders.append(L)
+	return L
+
+
+## the ladders whose foot is within reach of (x, z) and whose span covers y (a handful per level: a plain loop is cheaper than any index)
+func ladders_near(x: float, z: float, y: float, reach: float) -> Array[Ladder]:
+	var out: Array[Ladder] = []
+	for L in ladders:
+		if y < L.bottom - 2.5 or y > L.top + 1.0:
+			continue
+		var p := L.at(y)
+		if absf(p.x - x) < reach + 1.5 and absf(p.y - z) < reach + 1.5:
+			out.append(L)
+	return out
 
 
 ## JS world.solids.splice: a solid taken out for good (the DEV tools)
@@ -543,6 +595,16 @@ func ceiling(x: float, z: float, r: float, head_old: float, head_new: float) -> 
 			if is_nan(best) or y < best:
 				best = y
 	return best
+
+
+## Config.wall_jump: can the wall at this point (just inside its face, at chest height) be kicked off? Only asked while he touches a wall.
+func kickable(p: Vector3) -> bool:
+	if kick_zones.is_empty():
+		return true
+	for b: AABB in kick_zones:
+		if b.has_point(p):
+			return true
+	return false
 
 
 ## highest surface top within [lo, hi] at a point (for ledge probing); -INF if none

@@ -1536,6 +1536,12 @@ func _ammo_text(combat: Combat, w: Weapons.Def, cur: int, n: int, res: int, chg:
 			v.big = "FISTS"
 			v.unit = ""
 			v.msg = "3-HIT COMBO"
+	elif w.special == "blade":
+		v.icon = WeaponIcons.tex(w.id)
+		v.big = w.name
+		v.unit = ""
+		v.msg = w.tag
+		v.bar = -1.0
 	else:
 		var f := rl.u if rl != null else (chg if chg >= 0.0 else float(n) / float(w.mag_size))
 		var msg := w.name

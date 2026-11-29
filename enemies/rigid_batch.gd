@@ -106,6 +106,15 @@ func warm() -> void:
 		_attach()
 
 
+## While a level loads (fx/fight_warm.gd): draw one row even if nobody holds it. An empty row is all zeros, so every part of it shrinks to a point: nothing to see, but its pipelines get built.
+func warm_draw(on: bool) -> void:
+	if used > 0 or not _attached():
+		return
+	for i in _nodes.size():
+		_mms[i].visible_instance_count = 1 if on else 0
+		_nodes[i].custom_aabb = AABB(Vector3(-20000, -20000, -20000), Vector3(40000, 40000, 40000)) if on else AABB()
+
+
 func _attached() -> bool:
 	return not _nodes.is_empty() and is_instance_valid(_nodes[0]) and _nodes[0].is_inside_tree()
 

@@ -153,6 +153,8 @@ var w_flip := 0.0
 var flip_ang := 0.0
 var w_swim := 0.0
 var w_lad := 0.0
+var w_shim := 0.0                          # shimmying along a ledge
+var w_slide := 0.0                         # sliding down a ladder's rails
 var w_pu := 0.0
 var w_slam := 0.0
 var w_aim := 0.0
@@ -161,6 +163,7 @@ var w_fat := 0.0
 var drunk_fat := 0.0                     # the fatigue slouch asked for by drink (player/drunk.gd), whatever the health
 var w_pow := 0.0
 var w_wr := 0.0
+var w_ws := 0.0          # wall slide (Config.wall_jump)
 var w_rl := 0.0
 var w_fl := 0.0
 var w_ads := 0.0
@@ -225,6 +228,8 @@ var _hl_idx := -2
 var _sup_t := 1.0
 var _sup_k := 1.0
 var _swing := PackedFloat64Array([0.0, 0.0])
+var _swing_t := PackedFloat64Array([0.0, 0.0])     # the swing each arm is easing toward (kept until another is clearly better)
+var _swing_wait := PackedFloat64Array([0.0, 0.0])  # how long a better swing has been on offer
 var _q3 := Quaternion.IDENTITY
 var _hulls: Dictionary = {}
 # bones the frame reaches for often
@@ -392,6 +397,7 @@ func _init(gltf_scene: Node3D, build: Builds.Build = null) -> void:
 	hair = HairSpring.create(skel, by_key)                  # null without hair bones
 	# combat layers
 	wv = WeaponView.new(actor)
+	_ready_holds()
 
 
 func _bone_of(base: StringName, side: int) -> int:
@@ -958,6 +964,8 @@ func update(dt: float, P: Player) -> void:
 	w_hang = U.damp(w_hang, 1.0 if (P.mode == &"hang" or P.mode == &"pull" or P.mode == &"pole") else 0.0, 22.0, dt)
 	w_swim = U.damp(w_swim, 1.0 if P.mode == &"swim" else 0.0, 9.0, dt)
 	w_lad = U.damp(w_lad, 1.0 if P.mode == &"ladder" else 0.0, 14.0, dt)   # in the water / up a ladder
+	w_shim = U.damp(w_shim, clampf(absf(P.hang_v) / maxf(0.1, Config.shimmy_speed), 0.0, 1.0) if P.mode == &"hang" else 0.0, 10.0, dt)
+	w_slide = U.damp(w_slide, 1.0 if (P.mode == &"ladder" and P.lad_slide) else 0.0, 12.0, dt)
 	w_strafe = U.damp(w_strafe, 1.0 if ((P.strafing or P.aiming or U.hyp(settle_x, settle_z) > 0.1) and normal) else 0.0, 14.0, dt)
 	w_pu = U.damp(w_pu, 1.0 if P.punching else 0.0, 30.0 if P.punching else 11.0, dt)
 	w_slam = U.damp(w_slam, 1.0 if P.slamming else 0.0, 26.0 if P.slamming else 12.0, dt)
@@ -981,7 +989,8 @@ func update(dt: float, P: Player) -> void:
 	w_sp = U.damp(w_sp, 1.0 if P.sprinting else 0.0, 7.0, dt)
 	_wsp = w_sp
 	w_wr = U.damp(w_wr, 1.0 if P.wall_run != null else 0.0, 14.0 if P.wall_run != null else 9.0, dt)       # wall run layer: replaces the ground / air layers while it is on
-	var wr := w_wr
+	w_ws = U.damp(w_ws, 1.0 if P.wall_slide != null else 0.0, 16.0 if P.wall_slide != null else 10.0, dt)
+	var wr := maxf(w_wr, w_ws)   # either wall layer replaces the ground / air ones
 	var w_w := 1.0 - minf(1.0, w_swim + w_lad)           # the swim and ladder layers replace the ground / air ones
 	_wg = (1.0 - w_air) * (1.0 - w_hang) * (1.0 - wr) * w_w     # ground layer
 	_wa = w_air * (1.0 - w_hang) * (1.0 - wr) * w_w           # air layer
@@ -995,8 +1004,10 @@ func update(dt: float, P: Player) -> void:
 	_layer_crouch()
 	_layer_air(dt, P)
 	_layer_flip()
-	if wr > 0.002:
-		_layer_wall_run(dt, P, wr)
+	if w_wr > 0.002:
+		_layer_wall_run(dt, P, w_wr)
+	if w_ws > 0.002:
+		_layer_wall_slide(P, w_ws)
 	_layer_ledge(P)
 	if w_swim > 0.002:
 		_layer_swim(dt, P)
@@ -1447,11 +1458,30 @@ func _layer_wall_run(dt: float, P: Player, wr: float) -> void:
 	py.y -= 0.04 * wr                                           # a little crouch into the run
 
 
+## back to the wall, sliding down it: the near boot and a hand drag on the wall, the other knee up, looking out where the kick will go
+func _layer_wall_slide(P: Player, ws: float) -> void:
+	var sv := clampf(-P.vy / maxf(0.1, Config.wall_slide_speed), 0.0, 1.0)     # 1 = sliding at full speed
+	var jit := sin(t * 47.0) * 0.03 * sv                                         # the scrape judders
+	_add(THIGH_L, -1.05, 0.0, 0.12, ws)
+	_add(SHIN_L, 1.45, 0.0, 0.0, ws)
+	_add(FOOT_L, -0.3, 0.0, 0.0, ws)
+	_add(THIGH_R, 0.42 + jit, 0.0, -0.1, ws)
+	_add(SHIN_R, 0.95, 0.0, 0.0, ws)
+	_add(FOOT_R, 0.55, 0.0, 0.0, ws)
+	_add(UPPER_ARM_L, -0.35, 0.0, 0.55, ws)
+	_add(FOREARM_L, -0.9, 0.0, 0.0, ws)
+	_add(UPPER_ARM_R, 0.75 + jit, 0.0, -0.5, ws)
+	_add(FOREARM_R, -0.35, 0.0, 0.0, ws)
+	_add(SPINE1, 0.22, 0.0, 0.0, ws)
+	_add(HEAD, -0.18, 0.0, 0.0, ws)
+	py.y -= 0.08 * ws
+
+
 # ================= LEDGE HANG / PULL-UP =================
 func _layer_ledge(P: Player) -> void:
 	var C := Config
 	var wh := _wh
-	var pull := clampf(P.mode_t / C.pull_time, 0.0, 1.0) if P.mode == &"pull" else 0.0
+	var pull := P.pull_u()
 	var e := U.ease_in_out(clampf(pull / 0.7, 0.0, 1.0))
 	var arc := sin(PI * clampf(pull, 0.0, 1.0))
 	var sway := sin(t * 3.0) * 0.04 * (1.0 - pull)
@@ -1482,6 +1512,19 @@ func _layer_ledge(P: Player) -> void:
 	_add(UPPER_ARM_R, 0.0, 0.0, -0.35 * drive, wh)
 	_add(CLAVICLE_L, 0.0, 0.0, 0.12 * drive, wh)
 	_add(CLAVICLE_R, 0.0, 0.0, -0.12 * drive, wh)
+	# shimmy (2026-11-22): hand over hand along the lip, the hands a quarter beat apart; the hips swing the way he goes and he looks along it
+	var ws := w_shim * wh
+	if ws > 0.001:
+		var ph := TAU * P.hang_ph
+		var sg := 1.0 if P.hang_v >= 0.0 else -1.0
+		_add(UPPER_ARM_L, 0.0, 0.0, 0.2 * sin(ph), ws)
+		_add(UPPER_ARM_R, 0.0, 0.0, -0.2 * sin(ph + PI * 0.5), ws)
+		_add(FOREARM_L, -0.25 * maxf(0.0, sin(ph)), 0.0, 0.0, ws)
+		_add(FOREARM_R, -0.25 * maxf(0.0, sin(ph + PI * 0.5)), 0.0, 0.0, ws)
+		_add(PELVIS, 0.0, 0.0, -0.07 * sg + 0.04 * sin(ph * 2.0), ws)
+		_add(THIGH_L, 0.0, 0.0, 0.06 * sin(ph * 2.0), ws)
+		_add(THIGH_R, 0.0, 0.0, 0.06 * sin(ph * 2.0), ws)
+		_add(HEAD, 0.0, -0.4 * sg, 0.0, ws)
 
 
 # ================= SWIMMING: the front crawl when moving, treading water at rest (the body's pitch, roll and depth are set in _apply) =================
@@ -1535,17 +1578,25 @@ func _layer_swim(dt: float, P: Player) -> void:
 func _layer_ladder(P: Player) -> void:
 	var wld := w_lad
 	var ph := TAU * P.lad_ph
+	var still := 1.0 - w_slide                                 # sliding the rails: hands and feet stop stepping (2026-11-22)
 	for side in 2:
 		var off := 0.0 if side == 0 else PI
 		var sd := 1.0 if side == 0 else -1.0
-		var c := sin(ph + off)                                 # c: this hand reaching up; f: this foot stepping up (the opposite hand's beat)
-		var f := sin(ph + off + PI)
-		_add(UPPER_ARM_L + side, -2.5 - 0.4 * c, 0.0, sd * 0.2, wld)
+		var c := sin(ph + off) * still                         # c: this hand reaching up; f: this foot stepping up (the opposite hand's beat)
+		var f := sin(ph + off + PI) * still
+		_add(UPPER_ARM_L + side, -2.5 - 0.4 * c, 0.0, -sd * 0.16, wld)          # (2026-11-22: was +0.2, hands out past the rails; now on the rungs, in from the shoulders)
 		_add(FOREARM_L + side, -0.45 - 0.45 * (1.0 - c) * 0.5, 0.0, 0.0, wld)
 		_add(THIGH_L + side, -0.45 - 0.55 * maxf(0.0, f), 0.0, sd * 0.08, wld)
 		_add(SHIN_L + side, 0.6 + 0.8 * maxf(0.0, f), 0.0, 0.0, wld)
 	_add(SPINE1, 0.14, 0.0, 0.0, wld)
 	_add(HEAD, -0.3, 0.0, 0.0, wld)
+	var wsl := w_slide * wld        # the slide: arms up on the rails, legs long, the feet turned out against them
+	for side in 2:
+		var sd := 1.0 if side == 0 else -1.0
+		_add(UPPER_ARM_L + side, 0.2, 0.0, sd * 0.12, wsl)
+		_add(THIGH_L + side, 0.3, 0.0, sd * 0.12, wsl)
+		_add(SHIN_L + side, -0.35, 0.0, 0.0, wsl)
+	_add(HEAD, 0.45, 0.0, 0.0, wsl)        # looking down where he is going
 
 
 # ================= HAMMER FIST (melee in a double jump): clasped fists raised overhead, then chopped down =================
@@ -1867,7 +1918,7 @@ func _apply(P: Player) -> void:
 		if L != null and w_hang > 0.01 and _arm_h[0] >= 0 and _arm_h[1] >= 0:
 			_refresh_xf()
 			var hy := maxf(bone_world_pos(_arm_h[0]).y, bone_world_pos(_arm_h[1]).y)
-			var pull := clampf(P.mode_t / Config.pull_time, 0.0, 1.0) if P.mode == &"pull" else 0.0
+			var pull := P.pull_u()
 			lift = maxf(0.0, L.t + 0.11 - hy) * w_hang * (1.0 - Gait.sstep(0.3, 0.85, pull))   # wrists just over the lip, like Prog's
 		hang_lift = U.damp(hang_lift, lift, 30.0, adt)
 		actor.position.y += hang_lift
@@ -2038,11 +2089,11 @@ func _weapon(P: Player, dt: float) -> void:
 	var low_roll := 0.0 if sh else (0.04 if pis else -0.12)
 	var low_pitch := (-0.95 if pis else (info.carry if sh else 0.28)) + (0.4 if pis else 0.2) * fgun
 	g.rotation = Vector3(lerpf(low_pitch, -ap - rc_ * 0.035, w_a) + rlp.pitch * tl + br.x + sw_p - kk.p, lerpf(low_yaw, P.aim_yaw, w_a) + rlp.yaw * tl + br.y + sw_yw + kk.y + wo.rly * wr, lerpf(low_roll, 0.0, w_a) + rlp.roll * tl + br.z + sw_r + kk.r)
-	if B.stock != Vector3.ZERO and wo.stock and info.two and not pis and not sh and not dual:
+	if _stocks(info, wo):
 		# (Prog V1: aimed, a long gun's butt sits in the pocket inside his right shoulder, as a person shoulders a rifle; the gun pitches about that point. Reload and power mode keep their own holds)
 		var ks := w_aim * (1.0 - w_pow) * (1.0 - wr)
 		if ks > 0.001 and _arm_u[1] >= 0:
-			var bt := _butt(info.id, g)
+			var bt := _butt(info.id, wv.models[wv.cur])
 			if bt != Vector3.INF:
 				var pocket := actor.to_local(bone_world_pos(_arm_u[1])) + _chest_delta() * B.stock + Vector3(bp.x, bp.y, bp.z - kk.z) * 0.25     # (a quarter of the recoil kick thumps the butt into the shoulder; the rest the shoulder takes, rocking back with the spine)
 				g.position += (pocket - g.position - g.basis * bt) * ks
@@ -2084,7 +2135,9 @@ func _weapon(P: Player, dt: float) -> void:
 	var pole := _q3 * (qcw * Vector3(-0.5, -1.0, -0.35))
 	if B.v1_arms:               # (Prog V1: the elbow hangs down and out, as a person's, measured from his body and not from the solver's last rotation)
 		pole = _aq * (qcw * Vector3(-0.6, -1.0, -0.2))
-	var arm_clear := wr if info.pose.is_valid() else 1.0                          # the arms go round the body in every hold (melee models pose their own swings: only their reload)
+	if info.pole_r != Vector3.ZERO:             # (a sword swing turns the chest far round: the elbow hangs from the chest, not from the hips)
+		pole = info.pole_r
+	var arm_clear := maxf(wr, info.melee_clear) if info.pose.is_valid() else 1.0     # the arms go round the body in every hold (melee models pose their own swings: only their reload, unless they ask)
 	_ik(1, target, pole, w_arm, arm_clear, dt)
 	if v1g.has("r"):
 		_v1_hand(1, g, v1g["r"], w_arm)
@@ -2145,32 +2198,69 @@ static var _v1_grips: Dictionary = {}     # grips file -> {gun id: grip}
 static var _butts: Dictionary = {}        # gun id -> the middle of its butt plate in the gun's own space (Build.stock)
 
 
-## The middle of a gun's butt plate (its rearmost 2.5 cm of mesh), in the gun's own space; INF until its model is in
-static func _butt(id: String, g: Node3D) -> Vector3:
+## Does this gun's butt go in the shoulder pocket when it is aimed (Build.stock)?
+func _stocks(info: WeaponView.Info, wo: Builds.Hold) -> bool:
+	return B.stock != Vector3.ZERO and wo.stock and info.two and not info.pistol and not info.shoulder and info.dual == null
+
+
+## At load: what a hold reads the first time a gun is aimed or reloaded (the baked grips, the reload hulls, the long guns' butt plates). In play the first aim with each gun cost 50-150 ms (2026-11-24).
+func _ready_holds() -> void:
+	if B.grips != "":
+		_v1_grip(B.grips, "")
+	_load_gun_hulls()
+	for i in wv.infos.size():
+		var info := wv.infos[i]
+		if _stocks(info, B.w_off.get(info.id, Builds.NO_WOFF)):
+			_butt(info.id, wv.models[i])
+
+
+## The middle of a gun's butt plate (its rearmost 2.5 cm of mesh), in the gun's own space (the weapon group `m` hangs in); INF for a gun without a mesh.
+## (2026-11-24: it read every mesh of the gun. Reading one back from the GPU stalls it for 2 ms and a gun has 11 to 70, so now only those whose bounds reach the rearmost 2.5 cm are read: 1 to 3, the same vertices.)
+static func _butt(id: String, m: Node3D) -> Vector3:
 	if _butts.has(id):
 		return _butts[id]
-	var inv := g.global_transform.affine_inverse()
-	var pts := PackedVector3Array()
-	for m in g.find_children("*", "MeshInstance3D", true, false):
-		var mi := m as MeshInstance3D
-		if not mi.visible or mi.mesh == null:
-			continue
-		var xf := inv * mi.global_transform
-		for si in mi.mesh.get_surface_count():
-			for v in mi.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
-				pts.append(xf * (v as Vector3))
-	if pts.is_empty():
+	var meshes: Array[Mesh] = []
+	var xfs: Array[Transform3D] = []
+	var ends := PackedFloat32Array()      # as far back as the mesh can reach
+	var st: Array = [[m, Transform3D.IDENTITY]]
+	while not st.is_empty():
+		var q: Array = st.pop_back()
+		var n: Node = q[0]
+		var xf: Transform3D = q[1]
+		if n is Node3D:
+			xf = xf * (n as Node3D).transform
+		if n is MeshInstance3D and (n as MeshInstance3D).visible and (n as MeshInstance3D).mesh != null and (n as MeshInstance3D).mesh.get_surface_count() > 0:
+			var mesh := (n as MeshInstance3D).mesh
+			meshes.append(mesh)
+			xfs.append(xf)
+			ends.append((xf * mesh.get_aabb()).position.z - 1e-4)
+		for c: Node in n.get_children():
+			st.append([c, xf])
+	if meshes.is_empty():
 		return Vector3.INF
+	var pts := {}                         # mesh index -> its vertices in the gun's space
 	var z0 := INF
-	for p in pts:
-		z0 = minf(z0, p.z)
+	while true:                           # the furthest-back mesh not read yet, as long as it may hold a vertex of the plate
+		var best := -1
+		for i in meshes.size():
+			if not pts.has(i) and (best < 0 or ends[i] < ends[best]):
+				best = i
+		if best < 0 or ends[best] >= z0 + 0.025:
+			break
+		var vs := PackedVector3Array()
+		for si in meshes[best].get_surface_count():
+			vs.append_array(xfs[best] * (meshes[best].surface_get_arrays(si)[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+		pts[best] = vs
+		for p in vs:
+			z0 = minf(z0, p.z)
 	var s := Vector3.ZERO
-	var n := 0
-	for p in pts:
-		if p.z < z0 + 0.025:
-			s += p
-			n += 1
-	_butts[id] = s / n
+	var n_pts := 0
+	for i: int in pts:
+		for p: Vector3 in pts[i]:
+			if p.z < z0 + 0.025:
+				s += p
+				n_pts += 1
+	_butts[id] = s / n_pts
 	return _butts[id]
 
 
@@ -2254,15 +2344,7 @@ func _reload_hold(info: WeaponView.Info, wo: Builds.Hold, c: Vector3, wr: float)
 	# nothing of the gun inside the body: sample its parts' bounds once, then push it straight forward by the deepest one
 	var m := wv.models[wv.cur]
 	# (the JS samples its parts' boxes at the gun's first reload; the exported models are merged differently, so those same points were dumped from the three.js build into gun_hulls.json. A gun not in there falls back to the JS way)
-	if _gun_hulls.is_empty():
-		var hd: Variant = JSON.parse_string(FileAccess.get_file_as_string(GUN_HULLS))
-		if hd is Dictionary:
-			for k: String in hd:
-				var fl: PackedFloat64Array = hd[k]
-				var pv := PackedVector3Array()
-				for i in range(0, fl.size(), 3):
-					pv.append(Vector3(fl[i], fl[i + 1], fl[i + 2]))
-				_gun_hulls[k] = pv
+	_load_gun_hulls()
 	var hull: PackedVector3Array = _gun_hulls.get(info.id, _hulls.get(info.id, PackedVector3Array()))
 	if hull.is_empty():
 		var pts := PackedVector3Array()
@@ -2304,6 +2386,19 @@ func _reload_hold(info: WeaponView.Info, wo: Builds.Hold, c: Vector3, wr: float)
 		if deep <= 0.0:
 			break
 		g.position += Vector3(0.0, 0.0, 1.0) * (deep * wr)
+
+
+static func _load_gun_hulls() -> void:
+	if not _gun_hulls.is_empty():
+		return
+	var hd: Variant = JSON.parse_string(FileAccess.get_file_as_string(GUN_HULLS))
+	if hd is Dictionary:
+		for k: String in hd:
+			var fl: PackedFloat64Array = hd[k]
+			var pv := PackedVector3Array()
+			for i in range(0, fl.size(), 3):
+				pv.append(Vector3(fl[i], fl[i + 1], fl[i + 2]))
+			_gun_hulls[k] = pv
 
 
 ## closed fists for punches and the hammer fist
@@ -2405,21 +2500,47 @@ func _ik(side: int, T: Vector3, pole: Vector3, w: float, bw: float = 0.0, dt: fl
 		var c_u := bd.r_u * _ascale * 0.75
 		var c_f := bd.r_f * _ascale * 0.75
 		var tgt := S + u * d
-		# smallest swing that clears the body (ties keep last frame's side), searched both ways in 0.15 rad steps up to 1.35 rad
-		var best := 0.0
-		var bs := _ik_pen(0.0, S, u, a, h, pd, tgt, c_u, c_f) if bw > 0.001 else 0.0
+		# the swing that presses the arm least into the body, searched both ways in 0.15 rad steps (up to 1.35 rad; Prog V1 0.45)
+		# hysteresis (2026-11-22): it was searched afresh every frame with only a hair's tie-break, and for a hold that cannot clear the body (Prog's: some
+		# 0.17 m summed depth at every angle, the others only 10-15 % better) breathing and the idle sway kept tipping it from one 0.15 rad step to the
+		# next, so standing still with a gun the elbow wandered round the arm by up to 0.45 rad. Now it keeps the angle it chose (_swing_t) until another
+		# is clearly better (a fifth less depth, at least 2 cm), and goes back to its own line whenever that is no worse.
 		var last := _swing[side]
-		if bs > 0.0:
-			bs += 1e-3 * absf(last)
-			var k := 1
-			while k <= (3 if B.v1_arms else 9) and bs > 1e-4:      # (Prog V1: past about 25 degrees the avoidance lifts his elbows into wings, worse than a soft arm pressing on a soft body)
-				for sg: float in [1.0, -1.0]:
-					var ang := sg * k * 0.15
-					var s := _ik_pen(ang, S, u, a, h, pd, tgt, c_u, c_f) + 1e-3 * absf(ang - last)
-					if s < bs - 1e-4:
-						bs = s
-						best = ang
-				k += 1
+		var best := 0.0
+		if bw > 0.001:
+			var cur := _swing_t[side]
+			var p0 := _ik_pen(0.0, S, u, a, h, pd, tgt, c_u, c_f)
+			var pc := p0 if absf(cur) < 1e-4 else _ik_pen(cur, S, u, a, h, pd, tgt, c_u, c_f)
+			var pcur := pc
+			var cand := cur
+			if p0 <= pc + 0.005:
+				cand = 0.0
+				pc = p0
+			var bs := pc
+			if pc > 1e-4:
+				bs = pc - maxf(0.02, pc * 0.2)      # what another angle must beat
+				var k := 1
+				while k <= (3 if B.v1_arms else 9):      # (Prog V1: past about 25 degrees the avoidance lifts his elbows into wings, worse than a soft arm pressing on a soft body)
+					for sg: float in [1.0, -1.0]:
+						var ang := sg * k * 0.15
+						var sp := _ik_pen(ang, S, u, a, h, pd, tgt, c_u, c_f) + 1e-3 * absf(ang - cur)
+						if sp < bs:
+							bs = sp
+							cand = ang
+					k += 1
+			# a modest gain has to last 0.3 s (a breath or a sway peak does not move the elbow); halving the depth moves it at once
+			best = cur
+			if absf(cand - cur) < 1e-4:
+				_swing_wait[side] = 0.0
+			elif bs <= pcur * 0.5:
+				best = cand
+				_swing_wait[side] = 0.0
+			else:
+				_swing_wait[side] += dt
+				if _swing_wait[side] >= 0.3:
+					best = cand
+					_swing_wait[side] = 0.0
+		_swing_t[side] = best
 		best *= minf(1.0, bw)
 		_swing[side] = U.damp(last, best, 8.0 if best == 0.0 else 12.0, dt) if dt > 0.0 else best
 		pd = q_axis(u, _swing[side]) * pd

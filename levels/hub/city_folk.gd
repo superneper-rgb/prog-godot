@@ -48,13 +48,6 @@ func species_mesh_mode(nm: String, mode: float) -> ArrayMesh:
 	return _cache[key]
 
 
-func driver_mesh(nm: String) -> ArrayMesh:
-	var key := "driver:" + nm
-	if not _cache.has(key):
-		_cache[key] = _mesh(_J["drivers"][nm]["geo"])
-	return _cache[key]
-
-
 ## three.js winds its faces the other way round. (Not cull_front in the shader: Godot turns the normal of what it takes for a back face.)
 func _indices(n: int) -> PackedInt32Array:
 	while _ix.size() < n:

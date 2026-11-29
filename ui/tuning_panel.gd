@@ -22,8 +22,9 @@ static var TUNABLES: Array = [
 		["air_turn_boost", 0, 2, 0.05], ["apex_grav", 0.4, 1, 0.01], ["apex_vel", 0, 6, 0.1],
 	]],
 	["Reload", [["aim_hold", 0, 1.5, 0.05], ["aim_hold_semi", 0, 1, 0.05], ["aim_hold_max", 0.3, 2, 0.05], ["reload_speed", 0.4, 2.5, 0.05], ["auto_reload", 0, 1, 1], ["reload_tilt", 0, 1.5, 0.05]]],
-	["Ledge", [["hang_twist", -3, 3, 0.05], ["hang_time", 0.05, 2, 0.05], ["pull_time", 0.2, 1.5, 0.02]]],
-	["Swim", [["swim_speed", 1, 8, 0.1], ["swim_sprint", 1, 10, 0.1], ["swim_accel", 1, 20, 0.5], ["swim_drag", 0.5, 10, 0.1], ["swim_turn_k", 1, 20, 0.5], ["swim_float", 0.8, 1.8, 0.01], ["swim_hop", 0, 8, 0.1], ["swim_climb", 0.5, 4, 0.1]]],
+	["Ledge", [["hang_twist", -3, 3, 0.05], ["hang_time", 0.05, 2, 0.05], ["pull_time", 0.2, 1.5, 0.02], ["shimmy_speed", 0.3, 4, 0.1], ["ledge_hop", 0.3, 1.5, 0.05]]],
+	["Ladder", [["ladder_up", 0.5, 5, 0.1], ["ladder_down", 0.5, 6, 0.1], ["ladder_slide", 2, 14, 0.5]]],
+	["Swim", [["swim_speed", 1, 8, 0.1], ["swim_sprint", 1, 10, 0.1], ["swim_accel", 1, 20, 0.5], ["swim_drag", 0.5, 10, 0.1], ["swim_turn_k", 1, 20, 0.5], ["swim_float", 0.8, 1.8, 0.01], ["swim_hop", 0, 8, 0.1]]],
 	["Camera", [
 		["cam_dist", 2, 12, 0.1], ["cam_height", 0.5, 2.5, 0.05], ["cam_follow_k", 0, 8, 0.1],
 		["cam_pos_k", 2, 40, 0.5], ["cam_vert_k", 1, 30, 0.5], ["cam_vert_air_k", 0.2, 12, 0.1], ["fov", 40, 100, 1],

@@ -1,6 +1,6 @@
 class_name OmChamber
 extends RefCounted
-## OMNISPHERE: the CONTAINMENT CHAMBER (JS chamber.js), the inside of Juniper's drum dressed as the room FOINT drains him in. The art is exported; here: seven capacitor banks (one blows with every cuff you break, the rest when he stands up), the wall-sized output board (falling with every cuff), the grounding-plate stencils (Label3D: exported canvases lose their alpha).
+## OMNISPHERE: the CONTAINMENT CHAMBER (JS chamber.js), the inside of Juniper's drum dressed as the room FOINT drains him in. The art is exported; here: seven capacitor banks (one blows with every cuff you break, the rest when he stands up), the wall-sized output board (falling with every cuff), the floor stencils (Label3D: exported canvases lose their alpha), and THE SIPHON, SEEN (new, user 2026-11-20): on every Draw his current goes up out of him into each bank still standing, so the room reads as what it is, the place they drain him. It is light and sound only: nothing in here shocks PROG any more.
 
 const BANKS := [30, 75, 115, 210, 250, 290, 330]
 
@@ -30,6 +30,8 @@ var status := "COMPLIANT"
 var t := 0.0
 var font_b: Font
 var font_m: Font
+var arcs: OmRibbon
+var arc_t := 0.0
 
 
 func _init(p_lv: ExportedLevel, J: Dictionary, p_sets: OmSets, p_audio: OmAudio) -> void:
@@ -40,6 +42,7 @@ func _init(p_lv: ExportedLevel, J: Dictionary, p_sets: OmSets, p_audio: OmAudio)
 	var root := Node3D.new()
 	root.name = "OmChamber"
 	lv.add_child(root)
+	arcs = OmRibbon.new(root, 0x9dffd8)
 	for i in BANKS.size():
 		var a := deg_to_rad(float(BANKS[i]))
 		var b := Bank.new()
@@ -67,7 +70,7 @@ func _init(p_lv: ExportedLevel, J: Dictionary, p_sets: OmSets, p_audio: OmAudio)
 	# the floor: stencils on the grounding plate
 	for d: float in [20.0, 95.0, 245.0, 320.0]:
 		var s := Label3D.new()
-		s.text = "GROUNDING PLATE  -  OFF THE FLOOR DURING A DRAW"
+		s.text = "ASSET 01  -  CONTAINMENT FLOOR  -  CLEARED STAFF ONLY"
 		s.font_size = 64
 		s.pixel_size = 16.0 / 1650.0
 		s.modulate = Color(.902, .667, .078, .9)
@@ -154,14 +157,27 @@ func reset(stage: String) -> void:
 	shown = -1.0
 
 
-func update(dt: float) -> void:
+## k: how hard the siphon is pulling right now (0 none, about .4 the Draw's warning, 1 the surge)
+func update(dt: float, k: float = 0.0, jun: OmJuniper = null) -> void:
 	t += dt
 	if shown != output:
 		shown = output
 		board.redraw()
+	arc_t -= dt
+	if k <= 0.0 or jun == null:
+		arcs.node.visible = false
+	elif arc_t <= 0.0:
+		arc_t = .05
+		arcs.clear()
+		var from := jun.group.global_position + Vector3(0.0, 8.5, 0.0)
+		for b in banks:
+			if not b.blown and (k > .8 or randf() < .35):
+				arcs.ribbon(from + Vector3(randf_range(-2.5, 2.5), randf_range(-2.0, 3.5), randf_range(-1.0, 2.0)), Vector3(b.x, F + 12.0 + randf() * 2.5, b.z), 14, 3.4, .14 + .24 * k, 1 if k > .8 else 0)
+		arcs.flush()
+		arcs.node.visible = true
 	for b in banks:
 		if not b.blown:
-			MsKit.opa(b.halo, .4 + .2 * sin(t * 3.0 + b.ph))
+			MsKit.opa(b.halo, .4 + .2 * sin(t * 3.0 + b.ph) + k * .5)
 			var sc := 1.0 + sin(t * 9.0 + b.ph) * .06
 			b.core.scale.x = sc
 			b.core.scale.z = sc

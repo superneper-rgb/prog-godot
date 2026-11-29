@@ -1,7 +1,7 @@
 class_name OmLab
 extends RefCounted
 ## OMNISPHERE: the containment chamber as a lab and an engine room, and the moving platforms in it. NEW (user, 2026-11-15; not in the JS): the drum was Juniper, his frame, seven banks and a railing. The model is assets/omnisphere/chamber_kit.glb, built by tools/omnisphere/build_chamber_kit.py (the layout and every size are there; the constants below must match it), drawn with the level's own paint. Here: its place, its collision, the capacitor tubes' glass, and the movers.
-## THE WAY UP (what the jetpack is for): four mast lifts carry you from the walkway (4.5 m) to the banks' caps (14.4 m); seven carriages circle the commutator ring just inside the caps; two hoist baskets hang off the polar crane and sweep over the caps, winching between 16 m and the crane's deck (40 m); the deck turns over the whole room and passes above the observation gallery (34 m), which a long lift also reaches from the walkway. A jump and a full burn is about 9.5 m up, so walkway to cap is just possible without the lift.
+## THE WAY UP (what the jetpack is for): four mast lifts carry you from the walkway (4.5 m) to the banks' caps (14.4 m): EXPRESS lifts since 2026-11-20 (user: the room was platforms you stood and waited for), they wait at the bottom and go the moment you step on, a second to the top; seven carriages circle the commutator ring just inside the caps; two hoist baskets hang off the polar crane and sweep over the caps, winching between 16 m and the crane's deck (40 m); the deck turns over the whole room and passes above the observation gallery (34 m), which a long lift also reaches from the walkway. A jump and a full burn is about 9.5 m up, so walkway to cap is just possible without the lift.
 ## The room loses it as he is freed: a bank that blows takes its lift down with it; when he stands up the power goes, the ring stops, its west arc comes down out of his way and the crane coasts to a halt with its baskets wound up.
 
 const KIT := "res://assets/omnisphere/chamber_kit.glb"
@@ -24,6 +24,8 @@ const BASKET_X := 3.1
 const BASKET_Z := 24.0
 const BASKET_LOW := 16.0
 const AWAKE := 80.0                              # the movers run while PROG is this near the drum's centre
+const LIFT_UP := 10.0                            # m/s: an express lift (the mover glue scoops a rider up to .6 m a frame, so at the frame cap of 1/20 s this is as fast as it may go)
+const LIFT_DOWN := 13.0
 
 
 class Lift:
@@ -31,11 +33,12 @@ class Lift:
 	var s: World.Solid
 	var y0 := 0.0
 	var y1 := 0.0
-	var travel := 3.0
-	var off := 0.0
 	var bank := -1
 	var dead := false
 	var y := 0.0
+	var up := false
+	var step_t := 0.0      # how long he has stood on it at the bottom
+	var hold_t := 0.0      # it stays where he left it this long
 
 
 class Car:
@@ -112,8 +115,8 @@ func _init(p_lv: ExportedLevel, J: Dictionary, p_sets: OmSets, p_chamber: OmCham
 	# ---- lifts: beside four banks, and the long one to the gallery
 	var where: Array = []
 	for i in LIFT_BANKS.size():
-		where.append([float(OmChamber.BANKS[LIFT_BANKS[i]]) + LIFT_OFF, LIFT_R, RING_Y, LIFT_BANKS[i], 3.3, i * 2.7])
-	where.append([GAL_LIFT, GAL_LIFT_R, GAL_Y, -1, 8.5, 1.0])
+		where.append([float(OmChamber.BANKS[LIFT_BANKS[i]]) + LIFT_OFF, LIFT_R, RING_Y, LIFT_BANKS[i]])
+	where.append([GAL_LIFT, GAL_LIFT_R, GAL_Y, -1])
 	for q: Array in where:
 		var L := Lift.new()
 		var a := deg_to_rad(float(q[0]))
@@ -124,8 +127,6 @@ func _init(p_lv: ExportedLevel, J: Dictionary, p_sets: OmSets, p_chamber: OmCham
 		L.y0 = WALK_Y
 		L.y1 = q[2]
 		L.bank = q[3]
-		L.travel = q[4]
-		L.off = q[5]
 		L.y = L.y0
 		L.s = W.add({"kind": "box", "cx": C.x + p.x, "cz": C.z + p.z, "hx": 1.3, "hz": 1.3, "yaw": PI / 2.0 - a, "bottom": C.y + L.y0 - .32, "top": C.y + L.y0, "tag": "plat"})
 		lifts.append(L)
@@ -254,8 +255,23 @@ func _step(_t: float, dt: float, P: Player) -> void:
 			audio.play_at("groan", at)
 		if L.dead:
 			L.y = move_toward(L.y, L.y0, dt * 11.0)
+			continue
+		# an express lift: it waits at the bottom, goes a quarter second after he steps on, and comes back down a moment after he has left it
+		var on := not P.dead and P.grounded and absf(P.y - (C.y + L.y)) < .3 and L.s.top_at(P.x, P.z) != null
+		if on:
+			L.hold_t = 1.5
+			L.step_t += dt
+			if L.step_t > .25 and not L.up:
+				L.up = true
+				audio.play_at("liftStart", root.to_global(L.g.position))
 		else:
-			L.y = lerpf(L.y0, L.y1, SpireMechs.pingpong(clock, 2.6, L.travel, L.off))
+			L.step_t = 0.0
+			L.hold_t -= dt
+			if L.hold_t <= 0.0:
+				L.up = false
+		var to := L.y1 if L.up else L.y0
+		var sp := LIFT_UP if L.up else LIFT_DOWN
+		L.y = move_toward(L.y, to, dt * minf(sp, 2.0 + absf(to - L.y) * 6.0))      # (it eases onto its stop: the last half metre is slower)
 	for b in baskets:
 		if released:
 			b.y = move_toward(b.y, CRANE_Y, dt * 3.0)
@@ -290,6 +306,9 @@ func reset(stage: String) -> void:
 	for L in lifts:
 		L.dead = late
 		L.y = L.y0
+		L.up = false
+		L.step_t = 0.0
+		L.hold_t = 0.0
 	for c in cars:
 		c.gone = late and _in_west(c.a0 + ring_a)
 		c.g.visible = not c.gone

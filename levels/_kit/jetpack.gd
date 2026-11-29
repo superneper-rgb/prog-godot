@@ -9,6 +9,8 @@ const P_MID := Color(0x3e / 255.0, 0xe3 / 255.0, 1.0)
 const P_OUT := Color(0x9a / 255.0, 0x46 / 255.0, 1.0)
 const P_LOW := Color(1.0, 0xa0 / 255.0, 0x30 / 255.0)
 const P_DRY := Color(1.0, 0x2a / 255.0, 0x1a / 255.0)
+const P_CHG_MID := Color(0x5d / 255.0, 1.0, 0xa8 / 255.0)      # a charged pack (OMNISPHERE's finale: Juniper's current in it) burns his green
+const P_CHG_OUT := Color(0xd8 / 255.0, 1.0, 0xf0 / 255.0)
 const PLUME := "shader_type spatial;\nrender_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;\nuniform float uAmt = 1.0;\nuniform float uLayer = 0.0;\nuniform vec3 uIn = vec3(1.0);\nuniform vec3 uMid = vec3(0.0, 1.0, 1.0);\nuniform vec3 uOut = vec3(0.6, 0.3, 1.0);\nfloat h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }\nfloat n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1.)),f.x),f.y); }\nvoid fragment(){\n float along=UV.y;\n vec2 q=vec2(UV.x*6.,along*3.-TIME*(7.+uLayer*3.));\n float t=n(q)*.6+n(q*2.3+3.7)*.3+n(q*5.1)*.1;\n float rim=abs(dot(NORMAL,VIEW));\n float shape=smoothstep(1.,.15,along+t*.45*along) * pow(rim,.6+uLayer);\n float diamonds=.5+.5*sin(along*34.-TIME*40.); diamonds=pow(diamonds,6.)*(1.-along)*.8;\n vec3 c=mix(uIn,uMid,smoothstep(0.,.35,along)); c=mix(c,uOut,smoothstep(.3,.9,along+t*.2));\n float a=(shape*(.55+t*.7)+diamonds*shape)*uAmt;\n ALBEDO=c*a*1.4;\n}\n"
 
 
@@ -23,6 +25,7 @@ class Ring:
 
 var on := false
 var fuel := 1.0
+var charged := false      # the plume and the gauge show it; the level sets what a charged pack can do (om_flight.gd)
 var lv: Node
 var layer: CanvasLayer
 var box: HBoxContainer
@@ -337,7 +340,7 @@ func update(dt: float, P: Player) -> void:
 	var dry: bool = P.jet_on and P.jet_fuel <= 0.0
 	fill.size.x = 0.0 if dry else 168.0 * clampf(f, 0.0, 1.0)
 	var jetting: bool = P.jetting
-	var c := Color("#7af3ff") if jetting else (Color("#ffb43c") if f < 0.35 else Color("#2fd46a"))
+	var c := (Color("#c8fff0") if charged else Color("#7af3ff")) if jetting else (Color("#ffb43c") if f < 0.35 else Color("#2fd46a"))
 	fill.color = c
 	lbl.add_theme_color_override(&"font_color", Color("#7af3ff") if jetting else (Color("#ffb43c") if f < 0.35 else Color("#8dffb4")))
 	_pack(P, dt, f, jetting, dry)
@@ -355,8 +358,10 @@ func _pack(P: Player, dt: float, fuel_f: float, jetting: bool, dry: bool) -> voi
 	spin += dt * (4.0 + burn * 70.0)
 	# fuel-driven plasma colour: cyan / violet when full, amber when low, red when dying
 	var lowk := 1.0 - fuel_f / .35
-	var hot_c: Color = P_MID.lerp(P_LOW, lowk) if low_f else P_MID
-	var out_c: Color = P_OUT.lerp(P_DRY, lowk) if low_f else P_OUT
+	var mid0 := P_CHG_MID if charged else P_MID
+	var out0 := P_CHG_OUT if charged else P_OUT
+	var hot_c: Color = mid0.lerp(P_LOW, lowk) if low_f else mid0
+	var out_c: Color = out0.lerp(P_DRY, lowk) if low_f else out0
 	# pack motion: lean against travel (springy), ignition recoil, engine rumble while burning
 	var sy := sin(P.yaw)
 	var cy := cos(P.yaw)

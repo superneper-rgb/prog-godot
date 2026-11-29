@@ -4,7 +4,7 @@ extends RefCounted
 ##   attention  what he looks at: you, a mate going down, the post he waves at, the gun's magwell while he reloads, patrol glances (ahead, a sweep, a mate nearby, the floor). The eyes jump there first (a saccade, both eyes together), the head follows behind; a fixation holds for seconds, with a rare tiny shift. Stagger and death leave the eyes unfocused (a slow drift, no saccades).
 ##   mood       a base expression per state, eased in over a few tenths of a second: calm, off duty, suspicious (search), focused (pursue), sighting (aim), firing (squint, cheeks up, jaw shut), rage (a mate died), exertion (running, juking, reloading: a pant, the throat pumping), panic and cornered (labcoat), pressing the alarm, stoic / rattled (the adjuster with / without his shield), dazed (stagger), dead (slack)
 ##   reactions  short overlays with an attack, a hold and a settle: startle on first sight, pain on a hit (sized by the damage), shock when a mate drops, alarm when the adjuster's shield fails, a squint on every shot
-##   speech     the jaw shapes syllables only while one of his barks is playing (shouts open wider and nod the head)
+##   speech     the jaw shapes syllables only while one of his barks is playing (shouts open wider and nod the head); a recorded line (the site crew) moves it on the recording's own loudness
 ##   blinks     on a timer set by the mood (a stare blinks rarely, panic often), and with most big gaze shifts; never once he is dead
 ##   temper     restrained per-goon variation, seeded by his id: lid heaviness, brow set, blink rate, reaction speed, glance timing, head tilt, posture lean
 ## Lids pivot on the eye centre (pitch closes them, roll slants them: inner corners down = anger, up = worry); brows and cheeks slide a centimetre.
@@ -16,7 +16,7 @@ const AY := Vector3(0.0, 1.0, 0.0)
 const JAW_MAX := 0.3                  # radians: jaw fully open, upper lid open -> shut, lower lid rest -> raised
 const LID_UP_SPAN := 0.6
 const LID_LO_SPAN := 0.24
-const SHOUT := {"alert": 0.62, "mate": 0.6, "exposed": 0.55, "shieldUp": 0.5, "shoot": 0.5, "pain": 0.55, "die": 0.35}
+const SHOUT := {"alert": 0.62, "alarm": 0.62, "mate": 0.6, "exposed": 0.55, "shieldUp": 0.5, "shoot": 0.5, "pain": 0.55, "die": 0.35}
 # reactions: channel offsets, attack / hold / settle (s)
 const REACT := {
 	"startle": {"d": {&"lid_u": -0.45, &"lid_l": -0.2, &"brow": -0.5, &"roll": -0.2, &"jaw": 0.16}, "a": 0.06, "h": 0.25, "s": 0.5},
@@ -352,8 +352,16 @@ func _speech() -> float:
 	if bark_a != a:
 		bark_a = a
 		bark_t0 = Bk.t
-		bark_kind = R.last_line.rstrip("0123456789")
+		bark_kind = a.kind
 		bark_seed = _rnd() * 100.0
+	if a.env != "":      # a recording (the site crew's voices): the jaw follows its loudness, wider on a shout (was: the hashed syllables below for every line)
+		var f := (Bk.t - a.start) * Barks.ENV_RATE
+		var i := int(f)
+		var n_env := a.env.length()
+		if i >= n_env:
+			return 0.0
+		var e := lerpf(_env_at(a.env, i), _env_at(a.env, mini(i + 1, n_env - 1)), f - float(i))
+		return pow(e, 0.8) * float(SHOUT.get(bark_kind, 0.35)) * 1.2
 	var dur := maxf(0.3, a.end - bark_t0)
 	var u := _sat((Bk.t - bark_t0) / dur)
 	var n := maxi(2, roundi(dur * 4.6))
@@ -363,6 +371,11 @@ func _speech() -> float:
 	var h := fposmod(absf(sin((syl + 1.0) * 12.9898 + bark_seed) * 43758.5453), 1.0)
 	var amp: float = (0.3 if h < 0.15 else 0.6 + 0.4 * h) * float(SHOUT.get(bark_kind, 0.35)) * ((1.0 - u) / 0.08 if u > 0.92 else 1.0)
 	return pow(sin(PI * w), 0.8) * amp
+
+
+## One frame of a recording's loudness, 0..1 ("a" .. "z").
+static func _env_at(env: String, i: int) -> float:
+	return float(env.unicode_at(i) - 97) / 25.0
 
 
 # ------------------------------------------------------------------------------------------------ per frame

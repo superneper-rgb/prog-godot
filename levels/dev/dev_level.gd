@@ -22,6 +22,8 @@ const ENEMIES := [
 	{"id": "assassin", "name": "NIGHT ASSASSIN", "note": "human in a stealth suit + night vision: suppressed pistol double-taps; up close a knife dash (1 s stun) and a backflip away", "kind": "assassin"},
 	{"id": "warden", "name": "THE MARROW WARDEN", "note": "mid-boss: NOTARIZE > INK BLOT > FILING > PAPER SHUFFLE > SEAL BROKEN (double damage)", "kind": "warden"},
 	{"id": "dervish", "name": "THE BRIAR DERVISH", "note": "mid-boss plant turret: drops from above, sap volleys when lined up, whirls on its roots; shoot it and it winds up, stop and it unwinds into a spin", "kind": "dervish"},
+	{"id": "whirligig", "name": "WHIRLIGIG", "note": "swamp flyer, a spinning maple-key seed: circles 3-6 m up, spits amber sap bursts; climbs and whines, then dives blade first and sticks in the ground (shoot it there)", "kind": "whirligig"},
+	{"id": "snapstilt", "name": "SNAPSTILT", "note": "swamp fodder on heron stilts: wades until it sees you, calls its pack; they stalk, flank and sprint in two at a time; rears up (jaw glows) and snaps", "kind": "snapstilt"},
 ]
 const VM_X := -7.5
 const VM_Z := 2.5

@@ -3,6 +3,7 @@ extends Robot
 ## The warehouse's low maintenance-spider enemy (JS enemies/maintenance-spider.js): the native robot target, reusing its damage / target registration, melee slots, collision and knockback, with its own small brain: always hunts you, a short lunge bite.
 
 var spider := true
+var swarm_a := randf_range(0.35, 1.15) * (1.0 if randf() < 0.5 else -1.0)      # the side it comes round on: they no longer run in nose to tail (2026-11-24, with enemies/robot_squad.gd)
 
 
 func _init(w: World, p_id: int, p_x: float, p_z: float, p_y: float, o: Dictionary = {}) -> void:
@@ -78,4 +79,15 @@ func update(dt: float, en: Enemies, P: Player) -> void:
 		set_(&"windup")
 		return
 	state = &"pursue"
-	_go(dt, _steer(P.x, P.z), 5.6, d < 1.1)
+	var tx := P.x
+	var tz := P.z
+	var a := atan2(x - P.x, z - P.z)
+	if same_floor and d < 3.4 and not E.slot_free(&"melee", self):      # nothing to bite yet: round him it goes
+		a += 0.8 * signf(swarm_a)
+		tx = P.x + sin(a) * 2.8
+		tz = P.z + cos(a) * 2.8
+	elif d > 2.4:
+		a += swarm_a * clampf((d - 2.4) / 6.0, 0.0, 1.0) + 0.22 * sin(t * 3.1 + num)
+		tx = P.x + sin(a) * d * 0.5
+		tz = P.z + cos(a) * d * 0.5
+	_go(dt, _heading(dt, tx, tz), 5.6, d < 1.1)

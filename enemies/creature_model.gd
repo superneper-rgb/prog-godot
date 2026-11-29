@@ -109,13 +109,14 @@ func drop_emission(row_name: String) -> void:
 
 
 ## Build from res://assets/objects/<name>.glb. `glow_fill(soup, model)` adds the sprites. `glow_joints` (joint name -> channel): the additive JS parts, drawn in the glow layer instead of the body. `row_kinds` (JS material name -> rigid_batch kind): a material that follows the copy's colour A / B. `extra(model, parts)`: geometry the JS rebuilds by hand each frame, added here with joints of its own (add_joint). Materials are read from the export.
-static func build(path: String, glow_fill: Callable = Callable(), glow_joints: Dictionary = {}, row_kinds: Dictionary = {}, extra: Callable = Callable()) -> CreatureModel:
+## `map_size`: the side every map is resized to in the batch's texture array (512 suits the JS exports; a model painted for this game keeps its own, e.g. the worker robots' 1024 atlases).
+static func build(path: String, glow_fill: Callable = Callable(), glow_joints: Dictionary = {}, row_kinds: Dictionary = {}, extra: Callable = Callable(), map_size: int = 512) -> CreatureModel:
 	var ps: PackedScene = load(path)
-	return build_from(ps.instantiate(), path, glow_fill, glow_joints, row_kinds, extra)
+	return build_from(ps.instantiate(), path, glow_fill, glow_joints, row_kinds, extra, map_size)
 
 
 ## The same from a model made in code (no glb, e.g. the Briar Dervish): Node3Ds whose meta "extras" holds js_name = "J_<joint>", MeshInstance3Ds under them. `path` only names it in errors. Frees `root`.
-static func build_from(root: Node3D, path: String, glow_fill: Callable = Callable(), glow_joints: Dictionary = {}, row_kinds: Dictionary = {}, extra: Callable = Callable()) -> CreatureModel:
+static func build_from(root: Node3D, path: String, glow_fill: Callable = Callable(), glow_joints: Dictionary = {}, row_kinds: Dictionary = {}, extra: Callable = Callable(), map_size: int = 512) -> CreatureModel:
 	var cm := CreatureModel.new()
 	# ---- joints: everything named J_*, parents first ----
 	var order: Array[Node3D] = []
@@ -215,10 +216,10 @@ static func build_from(root: Node3D, path: String, glow_fill: Callable = Callabl
 		extra.call(cm, body)
 	# ---- the layers ----
 	cm.batch = RigidBatch.new(cm.rest.size(), 8)
-	cm.body_mat = _table(cm, body, RigidBatch.MATRIX_SHADER, row_kinds)
+	cm.body_mat = _table(cm, body, RigidBatch.MATRIX_SHADER, row_kinds, map_size)
 	cm.batch.add_layer(body.commit(), cm.body_mat, true)
 	if not clear.ix.is_empty():
-		cm.clear_mat = _table(cm, clear, RigidBatch.CLEAR_SHADER, row_kinds)
+		cm.clear_mat = _table(cm, clear, RigidBatch.CLEAR_SHADER, row_kinds, map_size)
 		cm.batch.add_layer(clear.commit(), cm.clear_mat, false)
 	if not glow_fill.is_null() or not glow_parts.is_empty():
 		var soup := RobotGfx.SpriteSoup.new()
@@ -238,7 +239,7 @@ static func build_from(root: Node3D, path: String, glow_fill: Callable = Callabl
 
 
 ## The material table: one row per JS material. pbr.w: the opacity, in the blended layer.
-static func _table(cm: CreatureModel, P: Parts, shader: Shader, row_kinds: Dictionary) -> ShaderMaterial:
+static func _table(cm: CreatureModel, P: Parts, shader: Shader, row_kinds: Dictionary, map_size: int = 512) -> ShaderMaterial:
 	var albedo := PackedVector4Array()
 	var pbr := PackedVector4Array()
 	var emit := PackedVector4Array()
@@ -252,7 +253,8 @@ static func _table(cm: CreatureModel, P: Parts, shader: Shader, row_kinds: Dicti
 			if img.is_compressed():
 				img.decompress()
 			img.convert(Image.FORMAT_RGBA8)
-			img.resize(512, 512, Image.INTERPOLATE_LANCZOS)
+			if img.get_width() != map_size or img.get_height() != map_size:
+				img.resize(map_size, map_size, Image.INTERPOLATE_LANCZOS)
 			img.generate_mipmaps()
 			layers[tid] = float(images.size())
 			images.append(img)

@@ -108,6 +108,7 @@ var club_level := -1.0
 var shop_tc := 1.1
 var club_tc := 0.35
 var tv_duck := false
+var hush := false      # (Level.hush) traffic and rain cut to nothing at once, not faded; they fade back in on their own when it lets go
 var _ready_now := false
 
 
@@ -152,7 +153,7 @@ func update(dt: float, active: bool, duck: bool = false, sheltered: bool = false
 	if lv != level:
 		level = lv
 		_bus_tc = 1.8 if active else 0.35
-	_bus_v = _approach(_bus_v, lv, _bus_tc, dt)
+	_bus_v = 0.0 if hush else _approach(_bus_v, lv, _bus_tc, dt)
 	_traffic.set_level(_bus_v * 0.95, dt)
 	for r: Loop in want_rain:
 		r.set_level(_bus_v * 0.88 * _rain_v, dt)

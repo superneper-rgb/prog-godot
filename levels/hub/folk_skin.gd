@@ -17,6 +17,7 @@ var stride_run := 1.9
 var speed := 1.0                # its walking pace against the crowd's
 var height := 1.8
 var radius := 0.4               # its combat target's
+var pose_rows := 0              # rows of the extra pose clip (0: none): a driver's seat, steering and getting out of a car (levels/hub/car_pose.gd)
 
 
 ## is the species built (its model and its species file both there)?
@@ -35,13 +36,22 @@ static func meta_path(sid: String) -> String:
 
 ## the species, baked at level load (a few milliseconds); `holder` (a node under the level) hosts the model while it is sampled.
 ## `idle_pose` (CLUB 9's dances) replaces the idle clip with its own loop of `idle_seconds`, sampled into `idle_rows` rows (0: the street idle's 180).
-static func make(sid: String, holder: Node, idle_pose: Callable = Callable(), idle_seconds: float = 0.0, idle_rows: int = 0) -> FolkSkin:
+## `pose` adds a clip of `rows` rows posed by hand after the others: called with the skeleton at its first idle frame and the row number. A material from pose_material() plays it.
+static func make(sid: String, holder: Node, idle_pose: Callable = Callable(), idle_seconds: float = 0.0, idle_rows: int = 0, pose: Callable = Callable(), rows: int = 0) -> FolkSkin:
 	var s := FolkSkin.new()
-	s._build(sid, holder, idle_pose, idle_seconds, idle_rows)
+	s._build(sid, holder, idle_pose, idle_seconds, idle_rows, pose, rows)
 	return s
 
 
-func _build(sid: String, holder: Node, idle_pose: Callable, idle_seconds: float, idle_rows: int) -> void:
+## a copy of the material that plays the pose clip where the idle would be: INSTANCE_CUSTOM.z is then the pose row (fractions blend two rows), not a time offset.
+## Walk and run play as ever, so a driver who got out walks off on the same instance.
+func pose_material() -> ShaderMaterial:
+	var m := material.duplicate() as ShaderMaterial
+	m.set_shader_parameter(&"pose_on", true)
+	return m
+
+
+func _build(sid: String, holder: Node, idle_pose: Callable, idle_seconds: float, idle_rows: int, pose: Callable = Callable(), p_rows: int = 0) -> void:
 	id = sid
 	var info: Dictionary = {}
 	if FileAccess.file_exists(meta_path(sid)):
@@ -72,6 +82,9 @@ func _build(sid: String, holder: Node, idle_pose: Callable, idle_seconds: float,
 	var total := 0
 	for c: StringName in CLIPS:
 		total += rows_of[c]
+	if pose.is_valid() and p_rows > 0:
+		pose_rows = p_rows
+		total += p_rows
 	var img := Image.create_empty(nb * 3, total, false, Image.FORMAT_RGBAF)
 	var row := 0
 	var clip_at := {}
@@ -88,6 +101,19 @@ func _build(sid: String, holder: Node, idle_pose: Callable, idle_seconds: float,
 				idle_pose.call(sk, u)
 			else:
 				ap.seek(a.length * u, true)
+			for i in nb:
+				var m := sk.get_bone_global_pose(bone_of[i]) * binds[i] * rel
+				var b := m.basis
+				img.set_pixel(i * 3, row, Color(b.x.x, b.y.x, b.z.x, m.origin.x))
+				img.set_pixel(i * 3 + 1, row, Color(b.x.y, b.y.y, b.z.y, m.origin.y))
+				img.set_pixel(i * 3 + 2, row, Color(b.x.z, b.y.z, b.z.z, m.origin.z))
+			row += 1
+	if pose_rows > 0:      # the pose clip: every row starts from the first idle frame
+		clip_at[&"pose"] = Vector2i(row, pose_rows)
+		ap.play(&"idle")
+		for f in pose_rows:
+			ap.seek(0.0, true)
+			pose.call(sk, f)
 			for i in nb:
 				var m := sk.get_bone_global_pose(bone_of[i]) * binds[i] * rel
 				var b := m.basis
@@ -129,6 +155,8 @@ func _build(sid: String, holder: Node, idle_pose: Callable, idle_seconds: float,
 	material.set_shader_parameter(&"clip_idle", clip_at[&"idle"])
 	material.set_shader_parameter(&"clip_walk", clip_at[&"walk"])
 	material.set_shader_parameter(&"clip_run", clip_at[&"run"])
+	if pose_rows > 0:
+		material.set_shader_parameter(&"clip_pose", clip_at[&"pose"])
 	material.set_shader_parameter(&"idle_len", idle_seconds if idle_seconds > 0.0 else ap.get_animation(&"idle").length)
 	var look: Array = info.get("look", ["head"])
 	var lb := Vector4i(-1, -1, -1, -1)

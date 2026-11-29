@@ -1,6 +1,6 @@
 extends Level
 ## The movement test ground (JS buildArena): stairs, ramps, ledge towers, slabs, corridor, crouch tunnel, pillars. Same numbers as the original,
-## so golden movement measurements can be compared one to one.
+## so golden movement measurements can be compared one to one. (Added since: a ladder tower, away from the original pieces.)
 
 const COL := {
 	"floor": Color(0.27, 0.29, 0.31), "wall": Color(0.45, 0.47, 0.5), "stairs": Color(0.55, 0.5, 0.42), "plat": Color(0.4, 0.45, 0.55),
@@ -54,9 +54,13 @@ func build() -> void:
 	# tall pillar field for camera testing
 	for q: Array in [[-30, 20], [-34, 26], [-28, 30], [-24, 36]]:
 		w.box(q[0], q[1], 2, 2, 6, {"tag": "wall"})
+	# ladder tower (new in the Godot port, 2026-11-22): an upright ladder up its south face, a leant one up its east face
+	w.box(24, 40, 5, 5, 6.0, {"tag": "tower"})
 	w.spawn = {"x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0}
 
 	SolidView.build(w, self, COL)
+	LadderKit.make(self, w, Vector3(24.0, 0.0, 37.5 - 0.15), Vector3(0, 0, 1), 6.0)
+	LadderKit.make(self, w, Vector3(28.0, 0.0, 40.0), Vector3(-1, 0, 0), 6.0, Vector3(26.5 - 0.06, 6.9, 40.0))
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -35, 0)

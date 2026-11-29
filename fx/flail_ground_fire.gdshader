@@ -24,12 +24,14 @@ void fragment() {
 	float a = atan(p.y, p.x);
 	float n = noise(p * 19.0 + vec2(seed, age * -8.0));
 	float fine = noise(p * 43.0 + age * 11.0);
-	float edge = 0.78 + 0.035 * sin(a * 11.0 + seed) + 0.024 * sin(a * 23.0 - seed) + 0.025 * (n - 0.5);
-	float band = smoothstep(edge - 0.23, edge - 0.075, r) * (1.0 - smoothstep(edge - 0.035, edge + 0.055, r));
-	float torn = smoothstep(0.20, 0.66, n * 0.68 + fine * 0.32);
-	float heat = pow(torn, 1.8);
-	vec3 color = mix(vec3(0.75, 0.075, 0.006), vec3(1.0, 0.39, 0.035), torn);
-	color = mix(color, vec3(1.0, 0.68, 0.18), heat * 0.65);
+	float edge = 0.80 + 0.045 * sin(a * 11.0 + seed) + 0.032 * sin(a * 23.0 - seed) + 0.035 * (n - 0.5);
+	float band = smoothstep(edge - 0.32, edge - 0.09, r) * (1.0 - smoothstep(edge - 0.03, edge + 0.075, r));
+	float torn = smoothstep(0.16, 0.62, n * 0.66 + fine * 0.34);
+	float heat = pow(torn, 1.45);
+	float white_hot = smoothstep(edge - 0.12, edge - 0.02, r) * heat;
+	vec3 color = mix(vec3(0.85, 0.10, 0.008), vec3(1.0, 0.48, 0.04), torn);
+	color = mix(color, vec3(1.0, 0.88, 0.36), heat * 0.78);
+	color = mix(color, vec3(1.0, 0.98, 0.82), white_hot * 0.55);
 	ALBEDO = color;
-	ALPHA = band * (0.12 + 0.88 * torn) * opacity;
+	ALPHA = band * (0.18 + 0.82 * torn) * opacity;
 }

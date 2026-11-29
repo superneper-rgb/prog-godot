@@ -1,8 +1,12 @@
 class_name WhNav
 extends RefCounted
-## Small multi-floor graph for warehouse robots (JS levels/warehouse/navigation.js). The stock AI still steers, attacks and separates. ENGINE DIFFERENCE: the JS re-queries the world for this graph at load; with Jolt that is ~35 000 calls, so it is built at load once and kept in packed arrays.
+## Small multi-floor graph for robots over several floors (JS levels/warehouse/navigation.js; the old warehouse, fwh and schleed_range use it). Since 2026-11-24 routes are searched natively (AStar3D) and in three versions, two of them with made-up slow spots, so that robots with the same way to go do not all take the same one; who stands where is the squad's (enemies/robot_squad.gd). The stock AI still steers, attacks and separates. ENGINE DIFFERENCE: the JS re-queries the world for this graph at load; with Jolt that is ~35 000 calls, so it is built at load once and kept in packed arrays.
 
 const STEP := 2
+## The graph is the same on every load of the same colliders, and building it took 6.8 s of every warehouse entry (2026-11-22). It is kept in user://cache, under a
+## key made of the collider files and BOUNDS: a re-export or a bounds change builds it again on its own. Bump CACHE_VERSION when the way it is built changes.
+const CACHE_VERSION := 1
+const CACHE_PATH := "user://cache/wh_nav.bin"
 
 var world: World
 var nx := PackedFloat32Array()
@@ -11,10 +15,70 @@ var nz := PackedFloat32Array()
 var cells: Dictionary = {}             # "x,z" -> PackedInt32Array of nodes
 var edges: Array[PackedInt32Array] = []
 var lane_serial := 0
+var _ways: Array[AStar3D] = []
+
+const WAYS := 3
 
 
-func _init(w: World) -> void:
+func _init(w: World, level_dir: String = "") -> void:
 	world = w
+	var key := _cache_key(level_dir, world.solids.size())
+	if key == "" or not _load_cache(key):
+		_build()
+		if key != "":
+			_save_cache(key)
+	_make_ways()
+
+
+## What the graph is built from: the level's collider files (by content), the solids in the World and the bounds it walks
+static func _cache_key(level_dir: String, solids: int) -> String:
+	if level_dir == "" or not FileAccess.file_exists(level_dir + "colliders.json"):
+		return ""
+	var parts := ["v%d" % CACHE_VERSION, str(WhData.BOUNDS), str(STEP), "solids %d" % solids]      # (the count: a level script that adds or leaves out a solid changes it)
+	for f in DirAccess.get_files_at(level_dir):
+		if f == "colliders.json" or (f.ends_with(".bin") and f != "instances.bin" and f != "life.bin"):
+			parts.append(f + ":" + FileAccess.get_md5(level_dir + f))
+	return "|".join(parts)
+
+
+func _load_cache(key: String) -> bool:
+	var f := FileAccess.open(CACHE_PATH, FileAccess.READ)
+	if f == null:
+		return false
+	var d: Variant = f.get_var()
+	if not (d is Array) or (d as Array).size() != 6 or d[0] != key:
+		return false
+	nx = d[1]
+	ny = d[2]
+	nz = d[3]
+	var at: PackedInt32Array = d[4]
+	var flat: PackedInt32Array = d[5]
+	if ny.size() != nx.size() or nz.size() != nx.size() or at.size() != nx.size() + 1:
+		return false
+	for n in nx.size():
+		var k := "%d,%d" % [int(nx[n]), int(nz[n])]
+		var c: PackedInt32Array = cells.get(k, PackedInt32Array())
+		c.append(n)
+		cells[k] = c
+	edges.resize(nx.size())
+	for n in nx.size():
+		edges[n] = flat.slice(at[n], at[n + 1])
+	return true
+
+
+func _save_cache(key: String) -> void:
+	DirAccess.make_dir_recursive_absolute("user://cache")
+	var at := PackedInt32Array([0])
+	var flat := PackedInt32Array()
+	for e in edges:
+		flat.append_array(e)
+		at.append(flat.size())
+	var f := FileAccess.open(CACHE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_var([key, nx, ny, nz, at, flat])
+
+
+func _build() -> void:
 	var b: Dictionary = WhData.BOUNDS
 	var x0 := int(ceilf(float(b.minX) / STEP)) * STEP
 	var z0 := int(ceilf(float(b.minZ) / STEP)) * STEP
@@ -77,103 +141,98 @@ func _init(w: World) -> void:
 		edges[a] = out
 
 
+func _make_ways() -> void:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+	noise.frequency = 0.09
+	for k in WAYS:
+		noise.seed = 11 + k * 37
+		var a := AStar3D.new()
+		a.reserve_space(maxi(1, nx.size()))
+		for i in nx.size():
+			a.add_point(i, Vector3(nx[i], ny[i], nz[i]), 1.0 if k == 0 else 1.0 + 1.8 * clampf(noise.get_noise_2d(nx[i], nz[i]) * 1.4 + 0.5, 0.0, 1.0))
+		for i in nx.size():
+			for j: int in edges[i]:
+				a.connect_points(i, j, false)
+		_ways.append(a)
+
+
 func _nearest(px: float, py: float, pz: float) -> int:
 	var best := -1
 	var score := INF
-	for n in nx.size():
-		var dy := absf(ny[n] - py)
-		if dy < 2.0:
-			var d := U.hyp(nx[n] - px, nz[n] - pz) + dy * 3.0
-			if d < score:
-				score = d
-				best = n
+	var cx := roundi(px / STEP) * STEP
+	var cz := roundi(pz / STEP) * STEP
+	for ring in 6:
+		for ix in range(-ring, ring + 1):
+			for iz in range(-ring, ring + 1):
+				if maxi(absi(ix), absi(iz)) != ring:
+					continue
+				for n: int in cells.get("%d,%d" % [cx + ix * STEP, cz + iz * STEP], PackedInt32Array()):
+					var dy := absf(ny[n] - py)
+					if dy < 2.0:
+						var d := U.hyp(nx[n] - px, nz[n] - pz) + dy * 3.0
+						if d < score:
+							score = d
+							best = n
+		if best >= 0 and ring > 0:
+			break
 	return best
 
 
-func route(ax: float, ay: float, az: float, bx: float, by: float, bz: float) -> Array[Vector3]:
+func _points(ids: PackedInt64Array) -> Array[Vector3]:
 	var out: Array[Vector3] = []
+	for i in ids:
+		out.append(Vector3(nx[i], ny[i], nz[i]))
+	return out
+
+
+func route(ax: float, ay: float, az: float, bx: float, by: float, bz: float, way: int = 0) -> Array[Vector3]:
 	var a := _nearest(ax, ay, az)
 	var b := _nearest(bx, by, bz)
 	if a < 0 or b < 0:
-		return out
-	var q := PackedInt32Array([a])
-	var prev := {a: -1}
-	var k := 0
-	while k < q.size():
-		var i := q[k]
-		if i == b:
-			break
-		for j: int in edges[i]:
-			if not prev.has(j):
-				prev[j] = i
-				q.append(j)
-		k += 1
-	if not prev.has(b):
-		return out
-	var i2 := b
-	while i2 != -1:
-		out.push_front(Vector3(nx[i2], ny[i2], nz[i2]))
-		i2 = prev[i2]
-	return out
+		return []
+	return _points(_ways[way].get_id_path(a, b))
 
 
 ## Target on an unreachable platform: walk to the reachable spot nearest it (the cliff edge) instead of walking straight at it and off the edge.
-func closest_reach(ax: float, ay: float, az: float, tx: float, ty: float, tz: float, limit: int = 400) -> Array[Vector3]:
-	var out: Array[Vector3] = []
+func closest_reach(ax: float, ay: float, az: float, tx: float, ty: float, tz: float, way: int = 0) -> Array[Vector3]:
 	var a := _nearest(ax, ay, az)
 	if a < 0:
-		return out
-	var q := PackedInt32Array([a])
-	var prev := {a: -1}
-	var best := a
-	var score := INF
-	var k := 0
-	while k < q.size() and k < limit:
-		var n := q[k]
-		var d := U.hyp(nx[n] - tx, nz[n] - tz) + absf(ny[n] - ty) * 0.5
-		if d < score:
-			score = d
-			best = n
-		for j: int in edges[n]:
-			if not prev.has(j):
-				prev[j] = n
-				q.append(j)
-		k += 1
-	var i := best
-	while i != -1:
-		out.push_front(Vector3(nx[i], ny[i], nz[i]))
-		i = prev[i]
-	return out
+		return []
+	var b := _nearest(tx, ty, tz)
+	if b < 0:
+		var score := INF
+		for n in nx.size():
+			var d := U.hyp(nx[n] - tx, nz[n] - tz) + absf(ny[n] - ty) * 0.5
+			if d < score:
+				score = d
+				b = n
+	return _points(_ways[way].get_id_path(a, b, true))
 
 
-## What navigation.js's attach() kept in its closure: one per robot.
+## One robot's way over the graph to wherever its brain wants to go: its own version of the route, a little to its own side of it, corners cut where the floor allows.
 class Agent:
 	var nav: WhNav
 	var r: Robot
 	var lane := 0
-	var side := 1.0
-	var support := false
+	var off := 0.0                # metres to the side of the route it walks
 	var path: Array[Vector3] = []
 	var next := 0
 	var age := 2.0
 	var last_target: Variant = null
-	var lane_angle: Variant = null
-	var anchor: Variant = null
 	var holding := false
 	var unreachable := false
 
-	func _init(p_nav: WhNav, p_r: Robot, kind: String) -> void:
+	func _init(p_nav: WhNav, p_r: Robot, _kind: String) -> void:
 		nav = p_nav
 		r = p_r
 		lane = nav.lane_serial
 		nav.lane_serial += 1
-		side = -1.0 if lane % 3 == 1 else 1.0
-		# Enforcers hold a firing lane; red mechs keep the native closing pressure. This reuses the existing supported-floor / LOS positioning and native attacks.
-		support = kind != "spider" and (kind == "guard" or (not r.heavy and lane % 3 != 0))
+		off = (float((lane * 3) % 5) - 2.0) * 0.42
 
 	func tick(dt: float) -> void:
 		age += dt
-		holding = false
 
 	## Keep the native windups, attacks, recovery, shot limits and damage unchanged.
 	func speed(s: float) -> float:
@@ -182,81 +241,60 @@ class Agent:
 	func still(s: bool) -> bool:
 		return s or (holding and r.state == &"pursue")
 
-	func _safe(x: float, z: float) -> bool:
-		var y := nav.world.ground_height(x, z, r.r, r.y + 0.42)
-		return is_finite(y) and absf(y - r.y) < 0.65 and not nav.world.blocked(x, z, y, r.h, r.r, 0.42)
+	func _safe(x: float, z: float, at_y: float) -> bool:
+		var y := nav.world.ground_height(x, z, r.r, at_y + 0.5)
+		return is_finite(y) and absf(y - at_y) < 0.65 and not nav.world.blocked(x, z, y, r.h, r.r, 0.42)
 
-	func _avoid(angle: float) -> float:
-		if r.state != &"pursue":
-			return angle
-		var px := 0.0
-		var pz := 0.0
-		for o: Robot in r.E.robots:
-			if o == r or o.dead or o.drone or absf(o.y - r.y) > 1.1:
-				continue
-			var dx := r.x - o.x
-			var dz := r.z - o.z
-			var d := U.hyp(dx, dz)
-			var rng := r.r + o.r + 2.0
-			if d >= rng:
-				continue
-			var a := atan2(dx, dz) if d > 0.01 else lane * 2.39996
-			var w := pow(1.0 - d / rng, 2.0)
-			px += sin(a) * w
-			pz += cos(a) * w
-		var length := U.hyp(px, pz)
-		var scale := 1.0 / length if length > 1.0 else 1.0
-		var adjusted := atan2(sin(angle) + px * scale * 3.0, cos(angle) + pz * scale * 3.0)
-		return adjusted if _safe(r.x + sin(adjusted) * 1.1, r.z + cos(adjusted) * 1.1) else angle
+	## Can it walk straight to b?
+	func _straight(b: Vector3) -> bool:
+		var dx := b.x - r.x
+		var dz := b.z - r.z
+		var n := ceili(U.hyp(dx, dz) / 1.0)
+		for k in range(1, n + 1):
+			var u := float(k) / float(n)
+			var y := r.y + (b.y - r.y) * u
+			var g := nav.world.ground_pt(r.x + dx * u, r.z + dz * u, y + 0.6)
+			if not (g > -INF) or absf(g - y) > 0.6 or nav.world.blocked(r.x + dx * u, r.z + dz * u, g, r.h, r.r + 0.12, 0.42):
+				return false
+		return true
 
 	## base: the robot's own steering
 	func steer(x: float, z: float, base: Callable) -> float:
+		holding = false
 		var P: Player = r.E.P if r.E != null else null
 		if P == null or r.state == &"return" or r.state == &"idle":
 			return base.call(x, z)
-		var target := Vector3(x, P.y, z)
-		var distance := U.hyp(r.x - P.x, r.z - P.z)
-		# A few bots close in; the others take readable left / right firing lanes. Only react to a visible player on this floor, without predicting through walls.
-		if support and r.state == &"pursue" and r.sees and absf(r.y - P.y) < 1.1 and distance > 3.0 and distance < 24.0:
-			if lane_angle == null or anchor == null or U.hyp(P.x - anchor.x, P.z - anchor.y) > 4.0:
-				lane_angle = atan2(r.x - P.x, r.z - P.z) + side * (0.55 + (int(lane / 3.0) % 4) * 0.4)
-				anchor = Vector2(P.x, P.z)
-			var radius := 6.5 + (lane % 3) * 0.8
-			for offset: float in [0.0, side * 0.35, -side * 0.35]:
-				var a: float = float(lane_angle) + offset
-				var tx := P.x + sin(a) * radius
-				var tz := P.z + cos(a) * radius
-				if not _safe(tx, tz):
-					continue
-				var dx := P.x - tx
-				var dz := P.z - tz
-				var d := U.hyp(dx, dz)
-				if nav.world.ray_clear(tx, r.y + 1.6, tz, dx / d, 0.0, dz / d, d, 0.04) < d - 0.2:
-					continue
-				target = Vector3(tx, r.y, tz)
-				holding = U.hyp(r.x - tx, r.z - tz) < 0.8
-				if holding:
-					for o: Robot in r.E.robots:
-						if o != r and not o.dead and not o.drone and absf(o.y - r.y) < 1.1 and U.hyp(o.x - r.x, o.z - r.z) < 2.0:
-							holding = false
-							break
-				break
-		# Honor native orbit / search targets too: routing everybody to P erased those offsets.
+		var target := Vector3(x, P.y if is_nan(r.goal_y) else r.goal_y, z)
+		if absf(target.y - r.y) < 0.8 and U.hyp(x - r.x, z - r.z) < 6.0 and _straight(target):      # (near, and nothing in between)
+			path.clear()
+			unreachable = false
+			age = 9.0
+			return base.call(x, z)
 		if age > 1.2 or last_target == null or U.hyp(target.x - last_target.x, target.z - last_target.z) > 3.0:
-			path = nav.route(r.x, r.y, r.z, target.x, target.y, target.z)
+			path = nav.route(r.x, r.y, r.z, target.x, target.y, target.z, lane % WAYS)
 			unreachable = false
 			if path.size() < 2 and absf(r.y - target.y) > 1.1:
-				path = nav.closest_reach(r.x, r.y, r.z, target.x, target.y, target.z)
+				path = nav.closest_reach(r.x, r.y, r.z, target.x, target.y, target.z, lane % WAYS)
 				unreachable = true
 			next = 1 if path.size() > 1 else 0
-			age = 0.0
+			age = randf() * 0.3
 			last_target = target
 		while next < path.size() - 1 and U.hyp(r.x - path[next].x, r.z - path[next].z) < 1.3:
+			next += 1
+		if next + 1 < path.size() and _straight(path[next + 1]):
 			next += 1
 		var has_wp := next < path.size()
 		# Nothing walkable leads to the target: stand at the closest edge rather than chase across a gap.
 		if unreachable and (not has_wp or (next >= path.size() - 1 and U.hyp(r.x - path[next].x, r.z - path[next].z) < 1.3)):
 			holding = true
 		if has_wp and (unreachable or U.hyp(path[next].x - target.x, path[next].z - target.z) > 2.0):
-			return _avoid(base.call(path[next].x, path[next].z))
-		return _avoid(base.call(target.x, target.z))
+			var w := path[next]
+			if off != 0.0 and next > 0 and next < path.size() - 1:
+				var d := path[next + 1] - path[next - 1]
+				var l := U.hyp(d.x, d.z)
+				if l > 0.1:
+					var q := Vector3(w.x - d.z / l * off, w.y, w.z + d.x / l * off)
+					if _safe(q.x, q.z, q.y):
+						w = q
+			return base.call(w.x, w.z)
+		return base.call(target.x, target.z)

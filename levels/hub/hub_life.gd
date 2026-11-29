@@ -87,7 +87,7 @@ func _build() -> void:
 			gray = NpcRig.flat_mesh(J["pilots"]["gray"], bin)
 		if (J["pilots"] as Dictionary).has("green"):
 			green = NpcRig.flat_mesh(J["pilots"]["green"], bin)
-	drivers = CityDrivers.new(level, traffic, J, folk, gray, green)
+	drivers = CityDrivers.new(level, traffic, crowd, gray, green)
 	if J.has("car_models"):
 		var dn: Array = level.node_named("FointDistrict")
 		driving = CityDriving.new(traffic, drivers, plan, level.world, level, J)

@@ -18,6 +18,8 @@ var sets: OmSets
 var sec: OmSecurity
 var craft: OmCraft
 var act2: OmAct2
+var ally: OmAlly
+var flight: OmFlight
 var esc: OmEscape
 var summit: OmSummit
 var chamber: OmChamber
@@ -43,6 +45,7 @@ var _pods_t := 0.0
 var vendors: Array = []      # FOINT's dispensary pods on the route (JS levels/omnisphere/depots.js): where X works; their solids come with the export, their bodies are _pods
 var view_done := false
 var heavies: Array[OmHeavy] = []
+var _reinforce := Callable()      # the game's own drone-reinforcement hook, put back outside the drum and the finale
 
 
 class CineChain:
@@ -112,10 +115,17 @@ func _enter_stage(_b: Blockout, o: Dictionary) -> void:
 	sets.reset(stage, objective, retry)
 	sec.reset()
 	act2.reset(stage, objective, fresh)
+	flight.reset()
+	flight.charge(stage == "escape")      # (his current is in the pack from the moment he is free: before jet.equip below, which reads the tank)
 	esc.reset(stage, objective, fresh)
 	fly.stop()
 	dive.stop()
-	summit.reset(stage, objective, retry)
+	summit.reset(stage, clampi((objective - 3) / 2, 0, 3), retry)      # (the escape stage's objectives: out, cross, podium, throw, em1, fly1, em2, fly2, em3, jump)
+	var E: Variant = Game.combat.enemies if Game.combat != null else null
+	if E != null:      # the drum and the finale: nobody appears out of the air (a gun drone's call for help set two robots down beside you)
+		if _reinforce.is_null():
+			_reinforce = E.on_reinforce
+		E.on_reinforce = Callable() if stage == "drum" or stage == "escape" else _reinforce
 	chamber.reset(stage)
 	lab.reset(stage)
 	towers.reset(stage, objective)
@@ -224,14 +234,17 @@ func setup() -> void:
 				fields.append(m)
 	draw = OmDraw.new(self, data.live_decks, lamps, fields, _on_draw_phase)
 	act2 = OmAct2.new(self, bo, sec, sets, craft, audio, draw, marks, _alarm)
+	ally = OmAlly.new(self, act2.jun, sets, audio)      # (new, user 2026-11-20: Juniper fights on your side: om_ally.gd)
+	act2.ally = ally
+	flight = OmFlight.new(self, jet, audio, ally)      # (new, same day: the charged pack, his halos, the catch: om_flight.gd)
 	chamber = OmChamber.new(self, OmAct2.J, sets, audio)
 	act2.on_cuff = chamber.cuff
 	act2.on_release = chamber.release
 	lab = OmLab.new(self, OmAct2.J, sets, chamber, act2, audio)      # (new, user 2026-11-15: the chamber's lab and engine-room dressing and its moving platforms: om_lab.gd)
-	esc = OmEscape.new(self, sec, sets, craft, audio, marks, act2, _alarm)
-	summit = OmSummit.new(self, sec, sets, craft, audio, marks, act2, _alarm)
+	esc = OmEscape.new(self, sec, sets, craft, audio, marks, act2, ally, flight, _alarm)
+	summit = OmSummit.new(self, sec, sets, craft, audio, marks, act2, ally, flight, _alarm)
 	summit_cine.S = summit
-	esc.chase_clear = func() -> bool: return summit.lift.ph != "down"      # BUG-108: the chase gunship leaves once the service lift moves
+	esc.on_throw = summit.score      # (the finale's score used to come in with the lift ride)
 	cine_chain.L = self
 	fly = OmFlyoff.new(self, summit, marks, act2.jun, audio, act2, _go_home)
 	dive = OmDive.new(self, summit, audio, func(P: Player) -> void: fly.start(P))
@@ -414,84 +427,89 @@ func setup() -> void:
 	]})
 	bo.stage({"id": "drum", "name": "Containment", "task": "Free Juniper.", "spawn": {"x": -200.0, "y": 18.1, "z": -216.0, "yaw": PI},
 		"on_enter": func(_b: Blockout, _o: Dictionary) -> void: _pa_in(.6, "drum"), "objectives": [
-		{"id": "see", "label": "Juniper", "text": "There he is. Somebody is sitting with him: press X to talk, or walk up to the plinth to start.", "at": [-200.0, 18.0, -238.0], "radius": 4.0, "on_done": func(_b: Blockout) -> void: act2.say("hi")},
-		{"id": "cuffs", "label": "Wrist cuffs", "kind": "custom", "text": "One wrist cuff is live at a time: shoot both of its glowing seals and the next lights up. Security will keep coming: every arm you free fights with you. Every Draw runs his current through everything bolted down, the floor, the walkway and the plinth: get onto something that moves, a bank's cap, or into the air. A cuff coming off sets one off early, and that one cooks the robots.", "at": [-200.0, 18.0, -250.0], "radius": 4.0, "guide": false,
+		{"id": "see", "label": "Juniper", "text": "There he is. FOINT has him wired into the whole plant. Somebody is sitting with him: press X to talk, or walk up to the plinth to start.", "at": [-200.0, 18.0, -238.0], "radius": 4.0, "on_done": func(_b: Blockout) -> void: act2.say("hi")},
+		# (reworked, user 2026-11-20: om_act2.gd's BREAKOUT. No live floor: his current only ever goes for FOINT)
+		{"id": "cuffs", "label": "The locks", "kind": "custom", "text": "SHOOT THE GLOWING LOCKS on his cuffs, two to a cuff. Every arm you free fights for you, and every cuff that comes off clears the floor.", "at": [-200.0, 18.0, -250.0], "radius": 4.0, "guide": false,
 			"on_start": func(_b: Blockout, _o: Dictionary) -> void:
 				sec.open_wave("finale")
 				act2.arm_seals(false)
-				act2.finale(true)
+				act2.fight_on(true, 0)
 				_alarm(30.0),
 			"done": func(_b: Blockout, _P: Player, _C: Combat) -> bool: return act2.arms_free()},
-		{"id": "belt", "label": "The belt", "kind": "custom", "text": "The belt. Shoot its two seals. The Draws are coming almost without a break now.", "at": [-200.0, 18.0, -250.0], "radius": 4.0, "guide": false,
+		{"id": "belt", "label": "The belt", "kind": "custom", "text": "All four arms are loose and FOINT is sending everything it has. SHOOT THE TWO LOCKS ON THE BELT.", "at": [-200.0, 18.0, -250.0], "radius": 4.0, "guide": false,
 			"on_start": func(_b: Blockout, o: Dictionary) -> void:
+				sec.open_wave("finale")
 				if o.get("retry", false):
-					sec.open_wave("finale")
-					act2.finale(true)
 					for c: OmJuniper.Cuff in act2.jun.cuffs:
 						if c.name != "belt":
 							act2.jun.open_cuff(c)
-				act2.arm_seals(true),
+				act2.arm_seals(true)
+				act2.fight_on(true, 4)
+				_alarm(30.0)
+				Game.hud.toast("ALL FOUR ARMS  -  NOW THE BELT", 2.6),
 			"done": func(_b: Blockout, _P: Player, _C: Combat) -> bool: return act2.belt_free(),
-			"on_done": func(_b: Blockout) -> void:
-				act2.release()
-				esc.release()},
+			"on_done": func(_b: Blockout) -> void: _released()},
 	]})
-	var SP: Dictionary = esc.spots
+	# ---- the finale (reworked, user 2026-11-20): om_escape.gd's podium and throw, om_ringfight.gd's emitters and flights
+	var EP: Dictionary = esc.spots
 	var SM: Dictionary = summit.spots
-	var at3 := func(p: Variant) -> Array:
-		if p is Vector3:
-			return [p.x, p.y, p.z]
-		return [p.x, p.y, p.z]
+	var at3 := func(p: Variant) -> Array: return [p.x, p.y, p.z]
 	var sp3 := func(p: Vector3) -> Array: return [p.x, p.y + .1, p.z]
-	var OX := OmMarks.OMNI.x
-	var OZ := OmMarks.OMNI.z
-	var on_podium := func(P: Player) -> bool: return U.hyp(P.x - OX, P.z - OZ) < 66.0 and P.y > 26.0 and P.y < 40.0      # fell off the conduit onto the podium
-	var em_obj := func(n: int, label: String, text: String) -> Dictionary:
-		var d := {"id": "em%d" % n, "label": label, "kind": "custom", "text": text, "at": at3.call(SM.ring_drop), "radius": 4.0, "guide": false,
-			"on_start": func(_b: Blockout, _o: Dictionary) -> void:
-				summit.ring(true)
-				if n == 1:
-					Game.hud.toast("KILL THE GUARDS  -  THEN SHOOT THE CAPACITORS", 3.0),
-			"done": func(_b: Blockout, _P: Player, _C: Combat) -> bool: return summit.ems_dead() >= n}
-		if n == 1:
-			d["spawn"] = sp3.call(SM.ring_drop)
-		return d
-	var pad: Dictionary = SP.pad
-	bo.stage({"id": "escape", "name": "Collapse", "task": "Get out.", "spawn": {"x": -200.0, "y": 18.1, "z": -240.0, "yaw": -PI / 2.0},
+	var em_obj := func(n: int, label: String, text: String, spawn: Vector3) -> Dictionary:
+		return {"id": "em%d" % (n + 1), "label": label, "kind": "custom", "text": text, "at": at3.call(SM["deck%d" % n]), "radius": 4.0, "guide": false, "spawn": sp3.call(spawn),
+			"on_start": func(_b: Blockout, _o: Dictionary) -> void: summit.ring(true),
+			"done": func(_b: Blockout, _P: Player, _C: Combat) -> bool: return summit.ems_dead() > n}
+	var fly_obj := func(n: int, text: String) -> Dictionary:
+		var to: Vector3 = SM["to%d" % n]
+		return {"id": "fly%d" % (n + 1), "label": "His halos", "kind": "custom", "text": text, "at": at3.call(to), "radius": 6.0, "spawn": sp3.call(SM["lip%d" % n]),
+			"on_start": func(_b: Blockout, o: Dictionary) -> void: _fly_start(n, o.get("retry", false)),
+			"done": func(_b: Blockout, P: Player, _C: Combat) -> bool: return summit.up_here(P) and U.hyp(P.x - to.x, P.z - to.z) < 17.0}
+	var pad: Dictionary = EP.pad
+	bo.stage({"id": "escape", "name": "Cancellation", "task": "Bring the Omnisphere down.", "spawn": {"x": -200.0, "y": 18.1, "z": -240.0, "yaw": -PI / 2.0},
 		"on_enter": func(_b: Blockout, _o: Dictionary) -> void:
 			esc.start()
 			summit.start()
 			_alarm(999.0), "objectives": [
-		{"id": "out", "label": "The breach", "text": "The bridge is gone. He made his own door: through the hole in the west wall, and keep out from under him.", "at": [pad.x, pad.y, pad.z], "radius": 4.0},
-		{"id": "climb", "label": "Up the outside", "text": "Maintenance brackets up the shell to the conduit gantry. The rusted ones tear loose: land, jump, burn.", "at": at3.call(SP.gantry), "radius": 3.6, "spawn": sp3.call(SP.climb_spawn)},
-		{"id": "conduit", "label": "The siphon conduit", "text": "Run the top of the conduit to the sphere. When the line flares and the whine climbs, a surge is coming down it: be in the air when it passes you.", "at": at3.call(SP.corner), "radius": 4.5, "spawn": sp3.call(SP.gantry),
+		{"id": "out", "label": "The breach", "text": "He made his own door. Through the hole in the west wall, and stay out from under his feet.", "at": [pad.x, pad.y, pad.z], "radius": 4.0},
+		{"id": "cross", "label": "His halos", "text": "Your pack is carrying his current now: a longer burn, more thrust. FLY THROUGH HIS HALOS: each one fills the tank and throws you on. Over the magma to the podium.", "at": at3.call(EP.land), "radius": 8.0, "spawn": [pad.x, pad.y + .1, pad.z],
+			"on_start": func(_b: Blockout, _o: Dictionary) -> void: esc.cross()},
+		{"id": "podium", "label": "Hold the podium", "kind": "custom", "text": "FOINT is landing everything it has under the sphere. HOLD THE PODIUM until Juniper gets up here. The halos along the north side are yours.", "at": at3.call(EP.centre), "radius": 6.0, "guide": false, "spawn": sp3.call(EP.land),
+			"on_start": func(_b: Blockout, _o: Dictionary) -> void: esc.battle(),
+			"done": func(_b: Blockout, _P: Player, _C: Combat) -> bool: return esc.battle_won()},
+		{"id": "throw", "label": "His hands", "kind": "custom", "text": "The ring round the sphere is what holds it together, and he can put you on it. FLY INTO HIS HANDS.", "at": at3.call(EP.hands), "radius": 4.0, "spawn": sp3.call(EP.under),
+			"on_start": func(_b: Blockout, _o: Dictionary) -> void: esc.offer(),
+			"done": func(_b: Blockout, P: Player, _C: Combat) -> bool: return esc.th.ph == "done" and summit.up_here(P)},
+		em_obj.call(0, "Emitter A", "THREE FIELD EMITTERS hold his current in the core: kill all three and the sphere lets go, and FOINT knows it. SHOOT EMITTER A'S CAPACITORS. Its garrison is there to stop you.", SM.land),
+		fly_obj.call(0, "Emitter A is down and the ring is coming apart. FLY HIS HALOS round the sphere to Emitter B."),
+		em_obj.call(1, "Emitter B", "EMITTER B: guns on the gantry, a garrison on the deck, more on the way. SHOOT THE CAPACITORS.", SM.to0),
+		fly_obj.call(1, "One left, and the ring is going faster. FLY HIS HALOS to Emitter C."),
+		em_obj.call(2, "Emitter C", "THE LAST ONE, and FOINT has parked a gunship on it. BRING THE GUNSHIP DOWN and it goes into the emitter. Juniper will open it up for you.", SM.to1),
+		{"id": "jump", "label": "Jump", "kind": "custom", "text": "The ring is falling away behind you and the walkway ahead is breaking up. Run, burn across the gaps, and jump for the lifter off the far end.", "at": at3.call(SM.deck2), "radius": 4.0, "guide": false, "spawn": sp3.call(SM.deck2),
 			"on_start": func(_b: Blockout, o: Dictionary) -> void:
-				esc.conduit()
-				if not o.get("retry", false):
-					_pa_in(1.5, "draw")},
-		{"id": "catch", "label": "Over the podium", "kind": "custom", "text": "The line over the podium is shearing off its supports. Keep running. He is right under it.", "at": at3.call(SP.catch_end), "radius": 2.4, "spawn": sp3.call(SP.corner),
-			"on_start": func(_b: Blockout, _o: Dictionary) -> void: esc.conduit(),
-			"done": func(_b: Blockout, P: Player, _C: Combat) -> bool:
-				var ce: Vector3 = SP.catch_end
-				return (U.hyp(P.x - ce.x, P.z - ce.z) < 4.5 and absf(P.y - ce.y) < 3.0) or on_podium.call(P)},
-		{"id": "end", "label": "The feed riser", "text": "The conduit feeds the riser on the far side of the sphere: that tower lifts his current up to the ring round the sphere. Follow it.", "at": at3.call(SM.station), "radius": 4.0, "spawn": sp3.call(SP.catch_end), "on_start": func(_b: Blockout, _o: Dictionary) -> void: esc.conduit()},
-		{"id": "lift", "label": "The service lift", "kind": "custom", "text": "Step into the lift cage. It goes all the way up. Hold on.", "at": at3.call(SM.cage), "radius": 2.6, "spawn": sp3.call(SM.station),
-			"done": func(_b: Blockout, P: Player, _C: Combat) -> bool:
-				summit.try_ride(P)
-				return summit.jammed()},
-		{"id": "ledges", "label": "Up the riser", "text": "The hoist is gone. Maintenance ledges up the tower: jump, burn, keep going.", "at": at3.call(SM.top), "radius": 4.0, "spawn": sp3.call(SM.jam)},
-		{"id": "ring", "label": "The containment ring", "kind": "custom", "text": "Across the feed bridge and drop onto the ring. It turns: it carries you with it.", "at": at3.call(SM.ring_drop), "radius": 4.0, "spawn": sp3.call(SM.top),
-			"done": func(_b: Blockout, P: Player, _C: Combat) -> bool: return summit.on_ring(P)},
-		em_obj.call(1, "Field emitters", "Three field emitters hold his current in the core, and FOINT is landing a garrison on each. The green arcs are the guards feeding its armour: kill them all and the shutters blow open, then shoot the capacitor bank inside."),
-		em_obj.call(2, "Field emitters", "One down, and the ring's drive went with it: the walkway is coming apart. Burn across the gaps to the next emitter. Drones in the air, a garrison waiting."),
-		em_obj.call(3, "Field emitters", "The last emitter, and everything FOINT has left is on it: a garrison and a gunship. Across the gaps, kill the guards, bring the gunship down, then the whole thing lets go."),
-		{"id": "jump", "label": "Jump", "kind": "custom", "text": "The ring is falling away behind you and the walkway ahead is breaking up. Run, burn across the gaps, and jump for the lifter off the far end.", "at": at3.call(SM.ring_drop), "radius": 4.0, "guide": false, "spawn": sp3.call(SM.ring_drop),
-			"on_start": func(_b: Blockout, o: Dictionary) -> void:
-				summit.ring(true)
+				summit.ring(true, false)
 				if o.get("retry", false) or float(summit.st.final) < 0.0:
 					summit.finale(),
 			"done": func(_b: Blockout, _P: Player, _C: Combat) -> bool: return fly.done},
 	]})
+
+
+## a flight between two emitters is the objective. Straight on from the kill the ring is still coming apart (OmRingFight opens the flight when it has); at a checkpoint the stretch is already gone and the halos go up at once
+func _fly_start(n: int, retry: bool) -> void:
+	summit.ring(true, false)
+	if retry:
+		summit.fight.fly(n)
+
+
+## the belt is off: he is free, and what he let go of went through PROG's pack on its way out
+func _released() -> void:
+	act2.release()
+	esc.release()
+	flight.charge(true)
+	var P: Player = Game.player
+	if P != null:
+		ally.zap(-2, Vector3.ZERO, null, Vector3(P.x, P.y + 1.0, P.z), .5, .8)
+		Game.fx.sparks(Vector3(P.x, P.y + 1.0, P.z), 40, 8.0, null, 0xc8fff0)
+	Game.hud.toast("AEROLIFT-7 CHARGED  -  LONGER BURN, MORE THRUST", 3.6)
 
 
 func _wave_obj(id: String, label: String, text: String, at: Array) -> Dictionary:
@@ -553,9 +571,14 @@ func _tick(dt: float, P: Player, C: Combat, b: Blockout) -> void:
 	sets.update(dt, P, C)
 	sec.update(dt, P, C)
 	act2.update(dt, P, C)
+	ally.update(dt, P, C)
 	esc.update(dt, P, C)
 	summit.update(dt, P, C)
-	chamber.update(dt)
+	flight.update(dt, P)
+	var sip := 0.0      # (the siphon in the drum: seen, never felt. A thread of it always runs; the Draw is the pull)
+	if cur_stage == "drum" and not act2.released:
+		sip = 1.0 if draw.phase == "surge" else (.5 if draw.phase == "warn" else .22)
+	chamber.update(dt, sip, act2.jun)
 	lab.update(dt)
 	if float(summit.st.final) >= 0.0 and not dive.st_on and not dive.done and not fly.on and P != null and not P.dead and not summit.on_ring(P) and P.y < OmSummit.DECK - 1.2 and P.y > 20.0 and summit.fight.in_zone(P):      # off the ring once the containment is gone: the jump
 		summit.snap_lifter(P)

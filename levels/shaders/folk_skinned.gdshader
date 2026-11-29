@@ -1,6 +1,7 @@
 // FOINT CITY's new townsfolk (levels/hub/folk_skin.gd): a species skinned on the GPU from a bone texture, one MultiMesh per species, nothing about a pose run in script.
 // Vertex: CUSTOM0 = 4 bone (bind) indices, CUSTOM1 = their weights. Instance: INSTANCE_CUSTOM = (walk/run phase 0..1, walk weight, idle time offset s, run weight), COLOR.r = head turn (rad).
 // The bone texture holds 3 texels per bind (the rows of its 3x4 skinning matrix) and one row per sampled frame: idle by time, walk and run by phase.
+// pose_on (FolkSkin.pose_material: the city's drivers): the pose clip plays where the idle would, at row INSTANCE_CUSTOM.z (a fraction blends two rows).
 shader_type spatial;
 render_mode cull_back;
 
@@ -11,6 +12,8 @@ uniform sampler2D bones_tex : filter_nearest, repeat_disable;
 uniform ivec2 clip_idle;      // (first row, rows)
 uniform ivec2 clip_walk;
 uniform ivec2 clip_run;
+uniform ivec2 clip_pose = ivec2(0, 2);
+uniform bool pose_on = false;
 uniform float idle_len = 6.0;
 uniform ivec4 look_binds = ivec4(-1);      // head, fin, fin, neck: they turn with the head (the neck half)
 uniform vec3 look_pivot;                   // where the head turns, in the rest pose
@@ -58,7 +61,10 @@ void vertex() {
 	float w = ic.y, r = ic.w;
 	float k_idle = 1.0 - w, k_walk = w * (1.0 - r), k_run = w * r;
 	vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
-	if (k_idle > 0.001) add_clip(bi, bw, clip_idle, mod(uTime + ic.z, idle_len) / idle_len * float(clip_idle.y), k_idle, r0, r1, r2);
+	if (k_idle > 0.001) {
+		if (pose_on) add_clip(bi, bw, clip_pose, clamp(ic.z, 0.0, float(clip_pose.y) - 1.001), k_idle, r0, r1, r2);
+		else add_clip(bi, bw, clip_idle, mod(uTime + ic.z, idle_len) / idle_len * float(clip_idle.y), k_idle, r0, r1, r2);
+	}
 	if (k_walk > 0.001) add_clip(bi, bw, clip_walk, fract(ic.x) * float(clip_walk.y), k_walk, r0, r1, r2);
 	if (k_run > 0.001) add_clip(bi, bw, clip_run, fract(ic.x) * float(clip_run.y), k_run, r0, r1, r2);
 	vec4 ph = vec4(p, 1.0);

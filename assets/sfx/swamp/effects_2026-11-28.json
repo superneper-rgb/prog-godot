@@ -1,0 +1,11 @@
+{
+  "provider": "ElevenLabs",
+  "soundModel": "eleven_text_to_sound_v2",
+  "note": "Made 2026-11-28 for the swamp's ship and Mother: node tools/apis.mjs eleven sfx \"<prompt>\" --seconds <s> --influence <i>, decoded by tools/underfoint_audio/decode.mjs.",
+  "effects": [
+    {"id": "ship_launch", "seconds": 15, "influence": 0.5, "usedBy": "levels/swamp/sw_ship.gd (the flight home)", "prompt": "An old, battered little spaceship waking up after years in a swamp: relays clacking, a starter whine spluttering and catching, two engines spooling up into a rising roar, then a heavy thrust as it lifts off out of mud and flies away into the distance, the roar fading out. No music, no voice."},
+    {"id": "mother_snore", "seconds": 6, "influence": 0.55, "usedBy": "levels/swamp/sw_mossback.gd (Mother's breath)", "prompt": "An enormous sleeping toad snoring: one slow, deep, wet, rumbling breath in and a long bubbling croaky breath out, colossal and low, heard from up close. Single breath, no music."},
+    {"id": "mother_cough", "seconds": 3, "influence": 0.55, "usedBy": "levels/swamp/sw_mossback.gd (her small coughs)", "prompt": "A gigantic toad coughing in its sleep: a deep, wet, phlegmy, rumbling hack, the ground shaking, a bubbling wheeze after it. Single cough, no music."},
+    {"id": "mother_hack", "seconds": 7, "influence": 0.5, "usedBy": "levels/swamp/sw_mossback.gd (the big cough that throws the engine core out)", "prompt": "A colossal swamp creature takes a huge whistling wheezing breath in, holds it, then explodes into an enormous wet hacking cough that hurls something heavy out of its throat with a thick slimy pop, then a big splash in mud, and a long rumbling satisfied sigh. No music."}
+  ]
+}

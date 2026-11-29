@@ -1,12 +1,13 @@
 class_name Wheel
 extends Control
 ## The weapon wheel inside the handheld terminal, ported from class Wheel (index.html hud.js) and its CSS. It has N = 12 equal positions, clockwise from the top: 0 = FISTS (permanent),
-## 1..n = weapon slots 0..n-1 (right side), 6 = unused gap at the bottom, 7..11 = POWER slots (left side, reserved for powers: shown as locked placeholders, not selectable yet).
-## Items are addressed by a logical index i: 0..n-1 weapons, n fists, n+1..n+POWERS powers. pos_of / logical_at convert between that and the wheel position.
+## 1..11 = weapon slots 0..10. (It held 5 weapons on the right, a gap at the bottom and 5 locked POWER placeholders on the left; user, 2026-11-22: the same wheel, every position usable. Powers
+## have their own key, Z, and the sockets on the inventory page.)
+## Items are addressed by a logical index i: 0..n-1 weapons, n fists. pos_of / logical_at convert between that and the wheel position.
 ## Hold Y / Q to open; the game is frozen while it is open (frame logic in core/game.gd). E / B presses the terminal's button: the inventory page <-> the wheel.
 
 const N := 12
-const POWERS := 5
+const POWERS := 5          # the power sockets on the inventory page
 const ART := "res://assets/ui/cut/"
 
 ## The disc, slots and centre text (CSS .wh-stage), in stage px with the wheel's centre at the middle of the view.
@@ -26,7 +27,6 @@ class InvView extends Control:
 
 
 var n := Weapons.WHEEL_WEAPONS
-var powers_on := false       # powers_on: flip to true when powers exist (and give item() / refresh() their content)
 var open_ := false
 var sel := 0
 var cx := 0.0
@@ -87,8 +87,8 @@ func _init() -> void:
 	visible = false
 	z_index = 15
 	sel = n
-	_sel_k.resize(n + POWERS + 1)
-	_gone.resize(n + POWERS + 1)
+	_sel_k.resize(n + 1)
+	_gone.resize(n + 1)
 	for i in _sel_k.size():
 		_sel_k[i] = 1.0
 		_gone[i] = 0.0
@@ -291,20 +291,15 @@ func set_character(id: String) -> void:
 
 ## wheel position (0..11, clockwise from the top) of logical item i
 func pos_of(i: int) -> int:
-	return 0 if i == n else (i + 1 if i < n else 7 + (i - n - 1))
+	return 0 if i == n else i + 1
 
 
-## logical item at wheel position p, or -1 for the unused bottom gap
+## logical item at wheel position p
 func logical_at(p: int) -> int:
-	return n if p == 0 else (p - 1 if p <= n else (n + 1 + (p - 7) if p >= 7 else -1))
+	return n if p == 0 else p - 1
 
 
-## can the selection land on item i? (weapons + fists always; powers once powers_on)
-func selectable(i: int) -> bool:
-	return i >= 0 and (i <= n or powers_on)
-
-
-## what wheel position i holds: -1 fists, null an empty slot, else a weapon index (a power slot: null until powers exist)
+## what item i holds: -1 fists, null an empty slot, else a weapon index
 func item(i: int, combat: Combat) -> Variant:
 	if i == n:
 		return -1
@@ -467,9 +462,7 @@ func update(dt: float, combat: Combat) -> void:
 	if Vector2(vx, vy).length() > 0.45:
 		var ang := atan2(vx, -vy)
 		var p := posmod(roundi(ang / (TAU / N)), N)
-		var i := logical_at(p)
-		if selectable(i):     # the power slots and the bottom gap are not selectable yet
-			select(i, combat)
+		select(logical_at(p), combat)
 
 
 func _process(delta: float) -> void:
@@ -590,7 +583,7 @@ func _draw_stage(v: Control) -> void:
 	var ca := deg_to_rad(arc_a) - PI * 0.5
 	v.draw_arc(c, 190.5, ca - w, ca + w, 24, Color(1, 1, 1, 0.055), 119.0, false)
 	v.draw_arc(c, 248.0, ca - w, ca + w, 24, Color(120.0 / 255.0, 1.0, 160.0 / 255.0, 0.8), 2.0, false)
-	for i in n + POWERS + 1:
+	for i in n + 1:
 		_draw_slot(v, c, i, combat)
 	_draw_center(v, c, combat)
 
@@ -601,10 +594,9 @@ func _draw_slot(v: Control, c: Vector2, i: int, combat: Combat) -> void:
 	var is_sel := i == sel
 	var k: float = _sel_k[i]
 	var r := 44.0 * k
-	var power := i > n
-	var it: Variant = item(i, combat) if not power else null
-	var empty := power or it == null
-	var fade := 0.5 if power else 1.0
+	var it: Variant = item(i, combat)
+	var empty := it == null
+	var fade := 1.0
 	var col := Color("5fe08a")
 	var bg := Color(40.0 / 255.0, 160.0 / 255.0, 80.0 / 255.0, 0.06)
 	var bd := Color(90.0 / 255.0, 1.0, 140.0 / 255.0, 0.2)
@@ -637,8 +629,7 @@ func _draw_slot(v: Control, c: Vector2, i: int, combat: Combat) -> void:
 		v.draw_arc(p, r - 0.5, 0.0, TAU, 64, bd, 1.5, false)
 	if empty:
 		var f := CrtTheme.font(&"raj600")
-		var t := "POWER" if power else "EMPTY"
-		CrtTheme.draw_center(v, f, p.x, CrtTheme.baseline(f, 14, p.y - 8.0, 16.0), t, 14, col, 14.0 * 0.24)
+		CrtTheme.draw_center(v, f, p.x, CrtTheme.baseline(f, 14, p.y - 8.0, 16.0), "EMPTY", 14, col, 14.0 * 0.24)
 		return
 	var iw := 60.0 * k
 	var ih := 30.0 * k
@@ -678,11 +669,7 @@ func _draw_center(v: Control, c: Vector2, combat: Combat) -> void:
 	var am := ""
 	var am_i := ""
 	var hk := false
-	if sel > n:
-		small = "LOCKED"
-		title = "POWER"
-		tg = ""
-	elif it == null:
+	if it == null:
 		pass
 	elif int(it) < 0:
 		small = "UNARMED"
@@ -794,28 +781,30 @@ func _draw_inv(v: Control) -> void:
 	var foot_h := 18.0 + 6.0 + 1.0
 	var ipw_h := 20.0
 	var grid_h := (org.y + 380.0 - 12.0) - y - foot_h - 9.0 - ipw_h - 9.0
-	var rows := int(ceil((n + 1) / 2.0))
+	var cols := 2 if n + 1 <= 6 else 3
+	var chip_k := 1.0 if cols == 2 else 0.82
+	var rows := int(ceil((n + 1) / float(cols)))
 	var gap_y := 7.0
-	var gap_x := 12.0
-	var cw_ := (x1 - x0 - gap_x) * 0.5
+	var gap_x := 12.0 if cols == 2 else 8.0
+	var cw_ := (x1 - x0 - gap_x * (cols - 1)) / cols
 	var ch_ := (grid_h - gap_y * (rows - 1)) / rows
 	# .igrid: fists first, then the slots
 	var carried := 0
 	for i in n + 1:
-		var col := i % 2
-		var row := i / 2
+		var col := i % cols
+		var row := i / cols
 		var r := Rect2(x0 + col * (cw_ + gap_x), y + row * (ch_ + gap_y), cw_, ch_)
 		if i == 0:
-			_chip(v, r, "fists", "FISTS", "PERMANENT", combat != null and combat.cur < 0 and false, false)
+			_chip(v, r, "fists", "FISTS", "PERMANENT", combat != null and combat.cur < 0 and false, false, chip_k)
 			continue
 		var idx: Variant = combat.slots[i - 1] if combat != null else null
 		if idx == null:
-			_chip(v, r, "", "EMPTY SLOT", "—", false, true)
+			_chip(v, r, "", "EMPTY SLOT", "—", false, true, chip_k)
 			continue
 		carried += 1
 		var we := Weapons.WEAPONS[int(idx)]
 		var ammo := ("%d%%" % roundi(combat.ammo[int(idx)])) if we.energy else "%d / %d" % [roundi(combat.ammo[int(idx)]), int(combat.reserve[int(idx)])]
-		_chip(v, r, we.id, we.name, ammo, int(idx) == combat.cur, false)
+		_chip(v, r, we.id, we.name, ammo, int(idx) == combat.cur, false, chip_k)
 	y += grid_h + 9.0
 	# .ipw: the five power sockets
 	var py := CrtTheme.baseline(fw, 13, y, ipw_h)
@@ -842,7 +831,7 @@ func _draw_inv(v: Control) -> void:
 	CrtTheme.draw_center(v, fb, kx + 8.0, CrtTheme.baseline(fb, 11, y, 17.0), "E", 11, ink)
 
 
-func _chip(v: Control, r: Rect2, icon_id: String, title: String, sub: String, cur: bool, empty: bool) -> void:
+func _chip(v: Control, r: Rect2, icon_id: String, title: String, sub: String, cur: bool, empty: bool, k: float = 1.0) -> void:
 	var fb := CrtTheme.font(&"raj700")
 	var fw := CrtTheme.font(&"raj600")
 	var ink := Color("c8ffd8")
@@ -855,20 +844,20 @@ func _chip(v: Control, r: Rect2, icon_id: String, title: String, sub: String, cu
 		var bg := Color(20.0 / 255.0, 100.0 / 255.0, 46.0 / 255.0, 0.6) if cur else Color(8.0 / 255.0, 48.0 / 255.0, 20.0 / 255.0, 0.55)
 		var bd := Color(160.0 / 255.0, 1.0, 190.0 / 255.0, 0.9) if cur else Color(110.0 / 255.0, 1.0, 160.0 / 255.0, 0.28)
 		v.draw_style_box(CrtTheme.panel(bg, 6, bd), r)
-	var x := r.position.x + 10.0
+	var x := r.position.x + 10.0 * k
 	if icon_id != "":
-		v.draw_texture_rect(WeaponIcons.tex(icon_id), Rect2(x, r.position.y + (r.size.y - 26.0) * 0.5, 52.0, 26.0), false, col)
-	x += 52.0 + 10.0
+		v.draw_texture_rect(WeaponIcons.tex(icon_id), Rect2(x, r.position.y + (r.size.y - 26.0 * k) * 0.5, 52.0 * k, 26.0 * k), false, col)
+	x += (52.0 + 10.0) * k
 	var my := r.position.y + r.size.y * 0.5
-	var title_size := 15
+	var title_size := roundi(15.0 * k)
 	var tw := CrtTheme.text_w(fb, title, title_size, 1.5)
 	var room := r.end.x - x - 6.0
 	if tw > room:      # text-overflow: ellipsis
 		while title.length() > 1 and CrtTheme.text_w(fb, title + "…", title_size, 1.5) > room:
 			title = title.substr(0, title.length() - 1)
 		title += "…"
-	CrtTheme.draw_text(v, fb, x, my - 1.5, title, title_size, ink, 1.5)
-	CrtTheme.draw_text(v, fw, x, my + 15.0, sub, 14, Color("4fcf78") if not empty else col, 1.68)
+	CrtTheme.draw_text(v, fb, x, my - 1.5 * k, title, title_size, ink, 1.5)
+	CrtTheme.draw_text(v, fw, x, my + 15.0 * k, sub, roundi(14.0 * k), Color("4fcf78") if not empty else col, 1.68)
 
 
 func _dashed_box(v: Control, r: Rect2, c: Color) -> void:

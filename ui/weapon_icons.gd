@@ -22,6 +22,7 @@ const ICON := {
 	"legacy_rifle": '<path d="M22 14h40v11H22z"/><path d="M62 17h28v4H62z"/><path d="M58 13h18v8H58z"/><path d="M2 18l20-3v14L6 31z"/><path d="M34 25h9l4 21h-9z"/><path d="M20 25h8l-3 16h-8z"/><path d="M32 8h14v5H32z"/>',
 	"legacy_sniper": '<path d="M2 19l22-3h24v12H24L8 33z"/><path d="M48 20h44v4H48z"/><path d="M92 17h6v10h-6z"/><path d="M26 9h34v7H26z"/><path d="M60 10h6v5h-6z"/><path d="M22 28h8l-4 14h-8z"/><path d="M36 28h9l2 12h-8z"/><path d="M56 24l-6 11M62 24l-3 11"/>',
 	"legacy_rocket": '<path d="M8 17h72v15H8z"/><path d="M2 14h10v21H2z"/><path d="M76 14h10v21H76z"/><path d="M86 17l12 8-12 8z"/><path d="M34 32h8l-1 14h-8z"/><path d="M52 32h8l1 12h-8z"/><path d="M30 10h14v7H30z"/>',
+	"melee_combo": '<path d="M4 31l6-6 4 4-6 6z"/><path d="M14 23h6v10h-6z"/><path d="M20 21l5-4 2 18-7-3z"/><path d="M27 24h44l-2 4H27z"/><path d="M27 28h10l-2 5h-8zM38 28h10l-2 5H36zM49 28h10l-2 5H47zM60 28h10l-2 5H58z"/><path d="M71 24l25 4-26 5z"/><path d="M28 29.5h66"/>',
 	"flail": '<path d="M5 40l15-11 5 6-14 12z"/><path d="M8 44l-3-3"/><ellipse cx="28" cy="29" rx="2.4" ry="1.6"/><ellipse cx="34" cy="23" rx="2.4" ry="1.6"/><ellipse cx="41" cy="19" rx="2.4" ry="1.6"/><ellipse cx="48" cy="18" rx="2.4" ry="1.6"/><circle cx="68" cy="26" r="12"/><path d="M68 14l-3-7h6zM80 26l7-3v6zM68 38l3 7h-6zM77 17l5-5 1 7zM77 35l6 3-5 4zM59 17l-6-4 1 7zM59 35l-6 4 1-7z"/><circle cx="63" cy="23" r="1.7"/><circle cx="73" cy="23" r="1.7"/><circle cx="68" cy="27" r="2.6"/><path d="M62 33q6-4 12 0M60 20l5 1M76 20l-5 1"/>',
 }
 static var _cache := {}

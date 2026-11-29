@@ -1,0 +1,15 @@
+{
+  "provider": "ElevenLabs",
+  "soundModel": "eleven_text_to_sound_v2",
+  "made": "2026-11-26, node tools/apis.mjs eleven sfx ... --influence 0.55, decoded to .wav by tools/underfoint_audio/decode.mjs; two takes of each (_1, _2)",
+  "usedBy": "enemies/snapstilt_view.gd (_say: gains there)",
+  "effects": [
+    {"id": "rattle", "seconds": 0.7, "use": "the tell (wind-up)", "prompt": "A dry rattling hiss from a tall carnivorous swamp plant creature about to strike: a fast seed-pod rattle like a rattlesnake tail mixed with a breathy wet hiss through fibrous jaws, rising in tension. Single isolated sound effect, no voice, no music."},
+    {"id": "snap", "seconds": 0.5, "use": "the jaw slams shut", "prompt": "A giant venus flytrap jaw slamming shut: a hard woody clack of interlocking thorn teeth with a sticky wet squelch. Single short punchy impact, isolated, no voice, no music."},
+    {"id": "alert", "seconds": 0.9, "use": "it spots you", "prompt": "A strange heron-like swamp plant creature startled: a sharp clattering woody bill-clack followed by a short raspy rattling croak. Single creature call, isolated, no music."},
+    {"id": "pain", "seconds": 0.5, "use": "hit", "prompt": "A plant creature hit hard: a short wet fibrous crunch and a strangled raspy squawk. Single isolated sound, no music."},
+    {"id": "death", "seconds": 1.8, "use": "dying", "prompt": "A tall stilt-legged plant creature dying: fibrous stalks creaking and buckling, a wet gurgling squelch and a soft rattling sigh fading out, ending in a heavy damp thump on mud. Isolated, no music."},
+    {"id": "wade", "seconds": 0.5, "use": "a step in water, the body hitting water", "prompt": "A long thin root-like foot stepping into shallow swamp water: one small splash and slurp. Single isolated footstep, no music."},
+    {"id": "mud", "seconds": 0.5, "use": "a step on dry ground, the body hitting the ground", "prompt": "A thin root-like foot stepping on soft wet mud: one soft squelchy thud. Single isolated footstep, no music."}
+  ]
+}

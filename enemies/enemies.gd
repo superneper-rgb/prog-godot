@@ -30,6 +30,7 @@ var bolts: Array[Bolt] = []
 var t := 0.0
 var P: Player = null
 var barks: Barks
+var squad := RobotSquad.new()                # who does what among the robots (enemies/robot_squad.gd)
 var gray_volley: Dictionary = {}          # grays take turns: whose burst it is, {id, until}
 var creature_last_attack: Dictionary = {}  # creatures do not all start an attack on the same frame (enemies/creature_gameplay.gd)
 var last: Dictionary = {}
@@ -77,6 +78,7 @@ func add(r: Robot) -> Robot:
 func clear_level(_W: World) -> void:
 	robots.clear()
 	reap.clear()
+	squad.clear()
 	_bolt_pool.append_array(bolts)
 	bolts.clear()
 	Game.enemy_views.clear_level()
@@ -86,6 +88,7 @@ func clear_level(_W: World) -> void:
 func shutdown() -> void:
 	robots.clear()
 	reap.clear()
+	squad.clear()
 	barks = null
 	c = null
 	on_reap = Callable()
@@ -185,6 +188,7 @@ func fire(r: Robot, x: float, y: float, z: float, dx: float, dy: float, dz: floa
 func update(dt: float, player: Player) -> void:
 	t += dt
 	P = player
+	squad.update(self, dt, player)
 	for r in robots:
 		if r.frozen_t > 0.0 and not r.dead:                                     # FROST: frozen solid -- no AI, no movement, no attacks
 			continue
@@ -313,6 +317,6 @@ func table() -> Array[Dictionary]:
 	var pz := P.z if P != null else 0.0
 	var out: Array[Dictionary] = []
 	for r in robots:
-		out.append({"id": r.id, "state": r.state, "t": snappedf(r.state_t, 0.01), "light": r.light, "hp": roundf(r.hp), "poise": roundf(r.poise), "immune": snappedf(r.immune_t, 0.1), "slot": r.slot, "atk": r.atk, "why": r.alert_why, "stuck": r.stuck_n,
+		out.append({"id": r.id, "state": r.state, "t": snappedf(r.state_t, 0.01), "light": r.light, "hp": roundf(r.hp), "poise": roundf(r.poise), "immune": snappedf(r.immune_t, 0.1), "slot": r.slot, "atk": r.atk, "job": r.job, "why": r.alert_why, "stuck": r.stuck_n,
 			"sees": r.sees, "dist": snappedf(U.hyp(r.x - px, r.z - pz), 0.1), "x": snappedf(r.x, 0.1), "z": snappedf(r.z, 0.1), "alert_radius": Config.ai_alert_radius})
 	return out

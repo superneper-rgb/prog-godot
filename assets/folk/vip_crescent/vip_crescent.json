@@ -1,0 +1,16 @@
+{
+ "height": 1.76,
+ "stride_walk": 0.9,
+ "stride_run": 1.5,
+ "speed": 1.05,
+ "look": [
+  "head"
+ ],
+ "neck": "neck",
+ "pivot": [
+  0.0,
+  1.44,
+  -0.0
+ ],
+ "radius": 0.45
+}

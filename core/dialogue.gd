@@ -160,8 +160,14 @@ func end_dialogue() -> void:
 
 
 ## the dialogue shot: a little way out in front of the NPC, looking at its chest, aimed slightly to the player's side so the NPC sits right of centre and the player sits left
+## A talker's own `camera` (a Callable -> View.Shot, or null for this shot) takes over for the lines it wants (Sambo's sponsor read through his phone).
 func camera() -> View.Shot:
 	var d := npc
+	var own: Callable = d.get("camera", Callable())
+	if not own.is_null():
+		var s: View.Shot = own.call()
+		if s != null:
+			return s
 	var S: Dictionary = d["shot"]
 	var F := _frame(d)
 	var e := _ease(clampf(blend, 0.0, 1.0))
@@ -294,7 +300,7 @@ func tick(dt: float) -> void:
 				phase = "choose"
 				sel = 0
 				done_t = 0.0
-			elif done_t > (0.45 if _clip_len > 0.0 else float(d["hold"])) + float(L.get("after", 0.0)):      # (`after`: a beat held once the line is said, before the next)
+			elif done_t > 1e8 or (t >= _clip_len + 0.35 + float(L.get("after", 0.0)) and done_t > 0.25 if _clip_len > 0.0 else done_t > float(L.get("hold_t", d["hold"])) + float(L.get("after", 0.0))):      # (a recorded line goes on until its recording has been said: it used to move on 0.45 s after its text, which types out over 92 % of the clip, so a long line's last words were cut by the next one (user, 2026-11-21: "it skips lines so fast they run over each other"); a skip still cuts it. `after`: a beat held once the line is said; `hold_t`: this line's own hold, for a silent beat)
 				if line < n_lines - 1:
 					line += 1
 					t = 0.0

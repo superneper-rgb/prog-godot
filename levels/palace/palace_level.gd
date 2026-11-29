@@ -9,16 +9,19 @@ extends Level
 ##            beam bundle up to floor 6 (palace_ride.gd); slab: the fight on floor 6, the second foreman's horn calls more up the hoist; hoist: the cage to the top, shot at from the
 ##            north scaffold; top: the top slab's last crew, into crane A's man-basket; crane: the basket goes up to the jib and the finale plays (palace_finale.gd: the hanging seen through
 ##            the stream camera, the suit snapping at the neck, the fit, the red button, Earth and his parents' yacht, the drop pod, the head on robot legs climbing into the mech).
-##   boss     the mech (sambo_mech.gd) on the top slab, the chat on Prog's side now; end: palace_ending.gd (the little alien, his begging, Prog walking away), then back to the street.
+##   boss     the mech (sambo_mech.gd), the chat on Prog's side now: the top slab, down through it to floor 6, its jets blown on floor 6; end: palace_ending.gd (the little alien, his
+##            begging, Prog walking away), then back to the street.
 ## Checkpoints are the stages (the console's `cp`, F6). Falling off the climb puts you back at the stage's start.
 
 const SPAWN_GATE := {"x": 129.2, "y": -9.95, "z": 201.0, "yaw": PI / 2.0}      # on the quay at the gate, facing the lot
+const BOSS_SPAWN6 := {"x": 158.0, "y": 14.05, "z": 212.8, "yaw": -2.19}      # floor 6 (PalaceSite.ly(6) 14), north-west of the core, facing the bay the mech comes down in
 const Y0 := PalaceSite.Y0
 const NF_ := PalaceSite.NF
 const FOREMAN_AT := Vector3(135.6, Y0, 201.2)
 const HORN_AT := Vector2(134.5, 207.4)      # the air horn on the gate hut's wall
 const HORN2_AT := Vector2(156.0, 216.6)     # floor 6's, by the hoist
 const DONE := "samboDone"
+const CREW := "res://assets/sfx/crew/"      # the site crew's recorded voices (tools/crew_voice/build.mjs)
 const MET := "samboMet"
 
 ## The look: the city's (core/looks.gd "hub"), the haze over the bay a touch thicker
@@ -37,6 +40,7 @@ var cines: PalaceCines
 var finale: PalaceFinale
 var mech: SamboMech
 var ending: PalaceEnding
+var music: PalaceMusic
 var stream_cam: StreamCam = null
 var foreman: FointGoon = null
 var gate_crew: Array[Robot] = []
@@ -49,6 +53,7 @@ var _horn2_done := false
 var _horn_snd: AudioStreamPlayer3D = null
 var _fall_y := -100.0
 var _fall_t := 0.0
+var _ride_wait := 0.0          # how long you have stood on the bundle or the hoist without Sambo
 var _kills := 0
 var _last_dead := 0
 var _rng := RandomNumberGenerator.new()
@@ -56,7 +61,7 @@ var _rng := RandomNumberGenerator.new()
 ## The level's cutscene while one runs (core/view.gd, Game._process): the arrival, the finale, the ending
 var cine: Variant:
 	get:
-		for c: Variant in [cines, finale, ending]:
+		for c: Variant in [cines, finale, ending, mech.cine if mech != null else null]:
 			if c != null and c.on:
 				return c
 		return null
@@ -77,7 +82,7 @@ func build() -> void:
 	_render_state()
 	world.spawn = SPAWN_GATE.duplicate()
 	world.target_spots = []            # no shooting-range dummies or clerk here (Combat._build_range); ammo pods at the foot of the climb, on floor 3, floor 6 and the top
-	world.pickup_spots = [[139.0, 213.0], [150.5, 199.0, PalaceSite.ly(3)], [168.0, 205.0, PalaceSite.ly(6)], [150.0, 205.0, PalaceSite.ly(NF_)]]
+	world.pickup_spots = [[139.0, 213.0], [150.5, 199.0, PalaceSite.ly(3)], [168.0, 205.0, PalaceSite.ly(6)], [151.0, 201.5, PalaceSite.ly(NF_)]]
 	world.clerk_spot = [0.0, -400.0]
 	world.fall_reset_y = -14.0
 	world.projectile_floor_y = -10.6
@@ -124,6 +129,8 @@ func build() -> void:
 	ending = PalaceEnding.new()
 	add_child(ending)
 	ending.setup(self)
+	music = PalaceMusic.new()
+	add_child(music)
 	_air_horn()
 	_stages()
 
@@ -143,20 +150,23 @@ func restore_render_state() -> void:
 	_render_state()
 
 
-## The site's own work lights along the climb (the festoon strings and the floods are the look; these are what the climb is lit by): cold blue-white, shadowless, short
+## The site's own work lights along the climb (the festoon strings and the floods are the look; these are what the climb is lit by), shadowless, short. (2026-11-20 quality pass: they
+## were all cold and dim; now the scaffold's lifts and floor 3's deck are warm, under the festoons strung along them (palace_dress.gd), and the open slabs keep the floods' cold, a
+## touch stronger, so the climb reads warm against cold. The gate yard's went: the drum fire and the hut's lamp light it now.)
 func _work_lights() -> void:
+	var warm := Color(1.0, 0.7, 0.42)
+	var cold := Color(0.8, 0.9, 1.0)
 	for q: Array in [
-			[Vector3(138.0, Y0 + 3.2, 201.0), 1.6, 14.0],      # the gate yard
-			[Vector3(146.0, PalaceSite.ly(1) + 2.2, 190.0), 1.3, 10.0], [Vector3(146.0, PalaceSite.ly(1) + 2.2, 210.0), 1.3, 10.0],      # the scaffold's lifts
-			[Vector3(146.0, PalaceSite.ly(2) + 2.2, 200.0), 1.3, 11.0], [Vector3(146.0, PalaceSite.ly(3) + 2.2, 192.0), 1.3, 10.0],
-			[Vector3(156.0, PalaceSite.ly(3) + 2.4, 196.0), 1.4, 12.0], [Vector3(169.0, PalaceSite.ly(3) + 2.6, 190.8), 1.6, 12.0],     # floor 3: the deck, the beam and the swing
-			[Vector3(175.0, PalaceSite.ly(3) + 2.4, 186.0), 1.4, 10.0], [Vector3(175.0, PalaceSite.ly(5), 182.0), 1.5, 14.0],          # the beam bundle's ride
-			[Vector3(152.0, PalaceSite.ly(6) + 2.6, 192.0), 1.6, 14.0], [Vector3(172.0, PalaceSite.ly(6) + 2.6, 192.0), 1.6, 14.0], [Vector3(152.0, PalaceSite.ly(6) + 2.6, 212.0), 1.6, 14.0], [Vector3(172.0, PalaceSite.ly(6) + 2.6, 212.0), 1.6, 14.0],
-			[Vector3(161.5, PalaceSite.ly(8), 220.0), 1.5, 14.0],     # the hoist
-			[Vector3(152.0, PalaceSite.ly(10) + 2.6, 192.0), 1.6, 15.0], [Vector3(172.0, PalaceSite.ly(10) + 2.6, 192.0), 1.6, 15.0], [Vector3(152.0, PalaceSite.ly(10) + 2.6, 212.0), 1.6, 15.0], [Vector3(172.0, PalaceSite.ly(10) + 2.6, 212.0), 1.6, 15.0],
+			[Vector3(146.0, PalaceSite.ly(1) + 1.9, 190.0), 1.8, 10.0, warm], [Vector3(146.0, PalaceSite.ly(1) + 1.9, 210.0), 1.8, 10.0, warm],      # the scaffold's lifts
+			[Vector3(146.0, PalaceSite.ly(2) + 1.9, 200.0), 1.8, 11.0, warm], [Vector3(146.0, PalaceSite.ly(3) + 1.9, 192.0), 1.8, 10.0, warm],
+			[Vector3(156.0, PalaceSite.ly(3) + 2.4, 196.0), 2.0, 12.0, warm], [Vector3(169.0, PalaceSite.ly(3) + 2.6, 190.8), 2.2, 12.0, cold],     # floor 3: the deck, the beam and the swing
+			[Vector3(175.0, PalaceSite.ly(3) + 2.4, 186.0), 2.0, 10.0, cold], [Vector3(175.0, PalaceSite.ly(5), 182.0), 2.0, 14.0, cold],          # the beam bundle's ride
+			[Vector3(152.0, PalaceSite.ly(6) + 2.6, 192.0), 2.0, 14.0, cold], [Vector3(172.0, PalaceSite.ly(6) + 2.6, 192.0), 2.0, 14.0, cold], [Vector3(152.0, PalaceSite.ly(6) + 2.6, 212.0), 2.0, 14.0, warm], [Vector3(172.0, PalaceSite.ly(6) + 2.6, 212.0), 2.0, 14.0, cold],
+			[Vector3(161.5, PalaceSite.ly(8), 220.0), 2.0, 14.0, cold],     # the hoist
+			[Vector3(152.0, PalaceSite.ly(10) + 2.6, 192.0), 2.2, 15.0, cold], [Vector3(172.0, PalaceSite.ly(10) + 2.6, 192.0), 2.2, 15.0, cold], [Vector3(152.0, PalaceSite.ly(10) + 2.6, 212.0), 2.2, 15.0, cold], [Vector3(172.0, PalaceSite.ly(10) + 2.6, 212.0), 2.2, 15.0, cold],
 		]:
 		var l := OmniLight3D.new()
-		l.light_color = Color(0.8, 0.9, 1.0)
+		l.light_color = q[3]
 		l.light_energy = q[1]
 		l.omni_range = q[2]
 		l.omni_attenuation = 1.2
@@ -229,12 +239,22 @@ func _stages() -> void:
 			"on_start": func(_k: Blockout, e: Dictionary) -> void: _crane_start(e.get("retry", false)),
 			"done": func(_k: Blockout, _p: Player, _c: Combat) -> bool: return flags.get("finale_done", false)},
 	]})
+	# the fight goes down the building in three acts (sambo_mech.gd), a checkpoint each: the top slab; floor 6, after it smashes down through the slab; floor 6 again, its jets blown
+	# (2026-11-20: act 2 was a ride on its back down the west face; the "face" checkpoint is now "floor6", and the old "floor6" the crippled last act, "last")
 	bo.stage({"id": "boss", "name": "Sambo 2.0", "spawn": {"x": 163.0, "y": PalaceSite.ly(NF_) + 0.05, "z": 187.5, "yaw": 0.0}, "objectives": [
-		{"id": "mech", "label": "Sambo 2.0", "text": "Take the mech apart. Hit the core when the doors open.", "kind": "custom", "guide": false,
+		{"id": "mech", "label": "Sambo 2.0", "text": "He's going down to the city. Stop him: shoot the core when its doors open.", "kind": "custom", "guide": false,
 			"on_start": func(_k: Blockout, e: Dictionary) -> void: _boss_start(e.get("retry", false)),
+			"done": func(_k: Blockout, _p: Player, _c: Combat) -> bool: return mech.act >= 2 and mech.beat == &""},
+		{"id": "floor6", "label": "Floor six", "text": "Don't let him reach the street.", "kind": "custom", "guide": false,
+			"spawn": BOSS_SPAWN6,
+			"on_start": func(_k: Blockout, e: Dictionary) -> void: _boss_act(2, e.get("retry", false)),
+			"done": func(_k: Blockout, _p: Player, _c: Combat) -> bool: return mech.act >= 3 and mech.beat == &""},
+		{"id": "last", "label": "Last stand", "text": "Finish it.", "kind": "custom", "guide": false,
+			"spawn": BOSS_SPAWN6,
+			"on_start": func(_k: Blockout, e: Dictionary) -> void: _boss_act(3, e.get("retry", false)),
 			"done": func(_k: Blockout, _p: Player, _c: Combat) -> bool: return mech.destroyed},
 	]})
-	bo.stage({"id": "end", "name": "Off air", "spawn": {"x": 163.0, "y": PalaceSite.ly(NF_) + 0.05, "z": 200.0, "yaw": 0.0}, "objectives": [
+	bo.stage({"id": "end", "name": "Off air", "spawn": BOSS_SPAWN6, "objectives": [
 		{"id": "spare", "label": "Sambo", "text": "", "kind": "custom", "guide": false,
 			"on_start": func(_k: Blockout, e: Dictionary) -> void: _end_start(e.get("retry", false)),
 			"done": func(_k: Blockout, _p: Player, _c: Combat) -> bool: return flags.get("ended", false)},
@@ -244,6 +264,8 @@ func _stages() -> void:
 
 func _stage_entered(_b: Blockout, e: Dictionary) -> void:
 	_stage = String(e.stage)
+	if e.get("restoring", false):      # a checkpoint (F6, the console, CONTINUE): whatever a later stage's cutscenes and fight did to Sambo and the slab is put back first
+		_restore_for(_stage)
 	var floors := {"gate": Y0, "scaffold": Y0, "steel": PalaceSite.ly(3), "bundle": PalaceSite.ly(3), "slab": PalaceSite.ly(6), "hoist": PalaceSite.ly(6), "top": PalaceSite.ly(NF_),
 		"crane": PalaceSite.ly(NF_), "boss": PalaceSite.ly(NF_), "end": PalaceSite.ly(NF_)}
 	_fall_y = float(floors.get(_stage, Y0)) - 5.0
@@ -255,18 +277,49 @@ func _stage_entered(_b: Blockout, e: Dictionary) -> void:
 		stream_cam = StreamCam.wear(Game.animator)
 
 
+## Before a checkpoint's stage starts: the finale, the fight and the ending as that stage finds them. Before the boss nothing of them has happened yet (Sambo whole and
+## running his route; loaded after the finale or the fight he stayed a head in the mech, held, and the bundle and the hoist waited for him for ever).
+func _restore_for(stage_id: String) -> void:
+	ending.reset()
+	if stage_id != "gate":      # (the gate's foreman and his crewman stay where the gate left them otherwise, barking at nobody for the rest of the level)
+		_clear_gate_crew()
+	if stage_id == "boss":
+		if finale.on:
+			finale.skip()      # (straight to where the fight starts)
+		return
+	if stage_id == "end":      # (straight to the end: the mech already a wreck on floor 6, his head on it)
+		if finale.on:
+			finale.skip()
+		if mech.mode == &"off" or mech.mode == &"idle":
+			mech.begin_act(3)
+		mech.wreck()
+		return
+	finale.reset()
+	mech.reset()
+
+
 func apply_spawn(_at: String) -> void:
 	world.spawn = SPAWN_GATE.duplicate()
 
 
 func on_enter() -> void:
+	Game.music = music
 	bo.on_level_entered()
 	if Game.animator != null and stream_cam == null:
 		stream_cam = StreamCam.wear(Game.animator)
 
 
+func start_music() -> void:
+	if music != null and not music.playing:
+		music.play()
+
+
 func on_exit() -> void:
 	bo.dispose()
+	if Game.music == music:
+		Game.music = null
+	if music != null:
+		music.stop()
 	if not talker.is_empty():
 		Game.dialogue.talkers.erase(talker)
 	if stream_cam != null:
@@ -324,19 +377,35 @@ func _add_talker() -> void:
 		Game.dialogue.talkers.erase(talker)
 	var me := Dialogue.player_name()
 	var lines: Array = [
-		{"text": "Whoa, whoa. Site's closed. Hard hats only."},
-		{"text": SamboLines.text("p_site_01"), "who": me, "clip": SamboLines.DIR + "p_site_01.wav"},
-		{"text": "Up the crane. Sure. You and the guy in the... what is that? A skin suit?"},
-		{"text": SamboLines.text("s_site_01"), "who": "SAMBO", "clip": SamboLines.DIR + "s_site_01.wav", "sambo": true},
-		{"text": "No cameras, no civilians, no rubber guys. Union rule. Turn around."},
-		{"text": SamboLines.text("p_site_02"), "who": me, "clip": SamboLines.DIR + "p_site_02.wav"},
-		{"text": SamboLines.text("s_site_02"), "who": "SAMBO", "clip": SamboLines.DIR + "s_site_02.wav", "sambo": true},
+		{"text": "Whoa, whoa. Site's closed. Hard hats only.", "clip": CREW + "foreman_gate_01.wav", "foreman": "foreman_gate_01"},      # (his own voice now: tools/crew_voice)
+		_site_line("p_site_01", me),
+		{"text": "Up the crane. Sure. You and the guy in the... what is that? A skin suit?", "clip": CREW + "foreman_gate_02.wav", "foreman": "foreman_gate_02"},
+		_site_line("s_site_01", me),
+		{"text": "No cameras, no civilians, no rubber guys. Union rule. Turn around.", "clip": CREW + "foreman_gate_03.wav", "foreman": "foreman_gate_03"},
+		_site_line("p_site_02", me),
+		_site_line("s_site_02", me),
 	]
+	if SamboLines.who(SamboLines.as_played("p_site_01")) == "SAMBO":      # (played as Tommy, Sambo answers the foreman for him: Tommy stares at him first)
+		lines.insert(1, SamboLines.silent_beat())
 	talker = Game.dialogue.add_talker({"id": "palace_foreman", "name": "THE FOREMAN", "x": FOREMAN_AT.x, "y": Y0, "z": FOREMAN_AT.z, "yaw": -PI / 2.0, "radius": 2.6,
 		"color": "#ffd23c", "voice_pitch": 0.55, "type_rate": 30.0, "lines": lines, "actor": self,
 		"active": func() -> bool: return _stage == "gate" and not flags.get("ran", false) and not cines.on,
 		"shot": {"cam_dist": 3.6, "cam_y": 1.25, "look_y": 0.9, "look_side": 0.6, "spot_fwd": 1.6, "spot_side": 0.75},
 		"on_end": func(_d: Dictionary) -> void: _sambo_runs()})
+
+
+## One of the gate talk's lines of Prog's or Sambo's, as said to whoever is playing (SamboLines.as_played): played as Tommy, Sambo asks for him ("he doesn't talk") and Tommy only stares
+func _site_line(id: String, me: String) -> Dictionary:
+	var sid := SamboLines.as_played(id)
+	if sid == "...":
+		return SamboLines.silent_beat()
+	var L := {"text": SamboLines.text(sid), "clip": SamboLines.DIR + sid + ".wav"}
+	if SamboLines.who(sid) == "PROG":
+		L["who"] = me
+	else:
+		L["who"] = "SAMBO"
+		L["sambo"] = true
+	return L
 
 
 ## Dialogue actor (the talk is the foreman's; Sambo stands by): Sambo looks at whoever talks, his lid flaps on his own lines
@@ -354,6 +423,8 @@ func set_talk(_v: bool) -> void:
 
 func on_line(L: Dictionary) -> void:
 	sambo.body.talking = L.get("sambo", false)
+	if L.has("foreman") and foreman != null and not foreman.dead:      # (his jaw with his recorded line; the dialogue plays the sound)
+		foreman.say_line(String(L.foreman), false)
 	if L.get("sambo", false):
 		sambo.body.look_on = false
 	else:
@@ -371,7 +442,7 @@ func _start_talk() -> void:
 
 ## The talk is over: Sambo runs past the foreman and up the site; the stream's chat comes up; the crew come for both of you; the foreman runs for his horn
 func _sambo_runs() -> void:
-	if flags.get("ran", false):
+	if flags.get("ran", false) or _stage != "gate":      # (a checkpoint loaded mid-talk ends the talk: it must not send him back to the gate's run)
 		return
 	flags["ran"] = true
 	sambo.body.talking = false
@@ -393,7 +464,10 @@ func _sambo_runs() -> void:
 		else:
 			get_tree().create_timer(1.6, false).timeout.connect(wake)
 	if foreman != null:
-		Game.hud.subtitle({"name": "THE FOREMAN", "text": "HEY! GET OFF MY SCAFFOLD!", "dur": 1.8})
+		var st: AudioStream = load(CREW + "foreman_gate_04.wav")
+		Game.sfx.clip_at(st, foreman.x, foreman.y + 1.6, foreman.z, {"range": 60.0, "ref": 8.0, "gain": 1.4, "voice": true})
+		foreman.say_line("foreman_gate_04", false)
+		Game.hud.subtitle({"name": "THE FOREMAN", "text": "HEY! GET OFF MY SCAFFOLD!", "dur": st.get_length()})
 	chat.show_chat(true)
 	chat.set_mood(&"start", 4.0)
 	get_tree().create_timer(3.5, false).timeout.connect(func() -> void:
@@ -479,8 +553,16 @@ func _slab_clear() -> bool:
 	if not _horn2_done:
 		return false
 	for r: Robot in bo.spawned:
-		if not r.dead and not r.gone:
+		if not r.dead and not r.gone and not _fell_off(r, PalaceSite.ly(6)):
 			return false
+	return true
+
+
+## A crewman knocked off the floor the fight is on: somewhere below it nobody can reach him, so he does not hold the stage up (he is taken away)
+func _fell_off(r: Robot, floor_y: float) -> bool:
+	if r.y > floor_y - 3.0:
+		return false
+	Game.despawn_enemy(r)
 	return true
 
 
@@ -510,7 +592,7 @@ func _top_start(retry: bool) -> void:
 
 func _top_clear() -> bool:
 	for r: Robot in bo.spawned:
-		if not r.dead and not r.gone and Vector2(r.x - 180.0, r.z - 201.0).length() < 26.0:
+		if not r.dead and not r.gone and Vector2(r.x - 180.0, r.z - 201.0).length() < 26.0 and not _fell_off(r, PalaceSite.ly(NF_)):
 			return false
 	return true
 
@@ -533,6 +615,16 @@ func _boss_start(retry: bool) -> void:
 	chat.show_chat(true)
 	chat.set_mood(&"boss", 3.6)
 	mech.begin(retry)
+
+
+## A checkpoint inside the fight (the face, floor 6); going on from the act before, the mech is already there
+func _boss_act(n: int, retry: bool) -> void:
+	if not retry:
+		return
+	bo.clear_enemies()
+	chat.show_chat(true)
+	chat.set_mood(&"boss", 3.6)
+	mech.begin_act(n)
 
 
 func _end_start(_retry: bool) -> void:
@@ -559,15 +651,20 @@ func tick(dt: float) -> void:
 	bo.update(dt, P, Game.combat)
 	for i in site.beacons.size():      # the red lamps blink, out of step
 		site.beacons[i].visible = fmod(_t * 0.8 + i * 0.37, 1.6) < 1.1
+	if music != null:
+		music.update_for(self, Game.frame_real_dt)
+	ending.talk_tick(Game.frame_real_dt)
 	if dt <= 0.0:
 		return
 	cines.update(dt)
 	finale.update(dt)
 	ending.update(dt)
 	_rides(dt)
-	sambo.crew_shots(dt, _stage in ["scaffold", "steel", "bundle", "slab", "hoist", "top"])
+	var climbing := _stage in ["scaffold", "steel", "bundle", "slab", "hoist", "top"]
+	sambo.crew_shots(dt, climbing)
 	if not ((finale != null and finale.on) or (ending != null and ending.on) or (cines != null and cines.on)):
 		sambo.tick(dt, P)
+	finale.rig_rope(_stage == "top" or _stage == "crane")      # (the rope is rigged from the jib to the basket before he gets there)
 	_horns()
 	_falls(dt, P)
 	_chat_events()
@@ -581,7 +678,14 @@ func _rides(dt: float) -> void:
 	var P := Game.player
 	if _stage == "bundle":
 		var bt: float = flags.get("bundle_t", -1.0)
-		if bt < 0.0 and bundle.player_on() and bundle.on(sambo.pos.x, sambo.pos.y, sambo.pos.z):
+		# (both on it, Sambo at the end of his route: mid-leg he would be left behind at floor 3, his leg holding his height. If he is not there 4 s after you are, he is put on it.)
+		if bt < 0.0 and bundle.player_on():
+			_ride_wait += dt
+			if _ride_wait > 4.0 and not bundle.on(sambo.pos.x, sambo.pos.y, sambo.pos.z):
+				_put_sambo(Vector3(174.2, PalaceSite.PALLET_LO, 182.1), 0.0)
+		else:
+			_ride_wait = 0.0
+		if bt < 0.0 and bundle.player_on() and bundle.on(sambo.pos.x, sambo.pos.y, sambo.pos.z) and (sambo.waiting or sambo.done()):
 			bt = 0.0
 			Game.fx.shake = maxf(Game.fx.shake, 0.12)
 			sambo.say_one(["s_climb_08", "s_climb_02"])
@@ -597,7 +701,16 @@ func _rides(dt: float) -> void:
 			flags["bundle_t"] = bt
 	elif _stage == "hoist":
 		var ht: float = flags.get("hoist_t", -1.0)
-		if ht < 0.0 and hoist.player_on() and sambo.waiting and hoist.on(sambo.pos.x, sambo.pos.y, sambo.pos.z):
+		# (user, 2026-11-20: "several checkpoints don't proceed even when all enemies are cleared". This needed him still `waiting`, but his wait ends when you come within 2.2 m of
+		# him, which you do at the cage's door a step before you are on its floor: he stopped waiting and it never went up. Now: both on it and his route run out, waiting or not;
+		# and if he is not in it 4 s after you are, he is put in it.)
+		if ht < 0.0 and hoist.player_on():
+			_ride_wait += dt
+			if _ride_wait > 4.0 and not hoist.on(sambo.pos.x, sambo.pos.y, sambo.pos.z):
+				_put_sambo(Vector3(161.0, PalaceSite.ly(6), 220.4), PI)
+		else:
+			_ride_wait = 0.0
+		if ht < 0.0 and hoist.player_on() and hoist.on(sambo.pos.x, sambo.pos.y, sambo.pos.z) and (sambo.waiting or sambo.done()):
 			ht = 0.0
 			hoist.set_gate(false)
 		if ht >= 0.0:
@@ -622,6 +735,15 @@ func _rides(dt: float) -> void:
 		if kt > 7.8:
 			flags["finale_started"] = true
 			finale.start()
+
+
+## Sambo onto a ride you are already on (he fell behind): his route is over, he is there
+func _put_sambo(at: Vector3, y_: float) -> void:
+	sambo.legs.clear()
+	sambo.leg = 0
+	sambo.waiting = false
+	sambo.place(at, y_)
+	_ride_wait = 0.0
 
 
 ## The cables down to the bundle and the basket, from their trolleys
@@ -668,12 +790,15 @@ func _reinforce() -> void:
 func _falls(dt: float, P: Player) -> void:
 	if P == null or P.dead or cine != null:
 		return
-	if P.y < _fall_y and P.grounded:
+	var fy := _fall_y
+	if _stage == "boss" or _stage == "end":      # (the fight goes down the building: the top slab's, then floor 6's)
+		fy = (PalaceSite.ly(NF_) if mech.act == 1 and mech.beat == &"" else PalaceSite.ly(6)) - 5.0
+	if P.y < fy and P.grounded:
 		_fall_t += dt
 		if _fall_t > 0.6:
 			_fall_t = 0.0
 			Game.hud.toast("BACK UP YOU GO", 1.4)
-			var sp: Variant = bo.cur().get("spawn")
+			var sp: Variant = bo.cur_obj().get("spawn", bo.cur().get("spawn"))
 			if sp is Dictionary:
 				bo.teleport(sp, P)
 	else:
@@ -693,9 +818,9 @@ func _chat_events() -> void:
 		_kills += dead - _last_dead
 		chat.add_viewers(350.0 * (dead - _last_dead))
 		if _rng.randf() < 0.6:
-			chat.push(StreamChat.USERS[_rng.randi() % StreamChat.USERS.size()], ["TOAD DOWN", "unc folded him LMAO", "W CAMERAMAN", "he dropped the nail gun lmao", "workplace incident"][_rng.randi() % 5])
-		if _kills == 3 or _kills == 9:
-			sambo.say("s_climb_06")
+			chat.push(StreamChat.USERS[_rng.randi() % StreamChat.USERS.size()], ["TOAD DOWN", StreamChat.by_cam("unc folded him LMAO", "lil bro folded him LMAO"), "W CAMERAMAN", "he dropped the nail gun lmao", "workplace incident"][_rng.randi() % 5])
+		if (_kills % 3 == 0 or _rng.randf() < 0.2) and not sambo.talking() and not sambo.held:
+			sambo.say_one(PalaceSambo.KILL)
 	_last_dead = dead
 
 

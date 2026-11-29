@@ -22,7 +22,7 @@ const SEATS := {
 	&"taxi": {"y": 0.46, "roof": 1.29, "recline": 0.2, "scale": 0.7},
 	&"van": {"roof": 1.97, "dz": -0.3},
 	&"truck": {"roof": 2.43},
-	&"bus": {"roof": 2.85},
+	&"bus": {"y": 1.26, "roof": 2.85},      # (up on its cab floor, over the front wheel arch: tools/cars/more_cars.py bus())
 	&"saucerG": {"y": 1.13, "roof": 2.2, "recline": 0.3, "scale": 0.74},      # (2026-11-11: the domes grew to fit the aliens, so Prog is no longer shrunk to half size in them)
 	&"saucerN": {"y": 1.2, "roof": 2.36, "recline": 0.3, "scale": 0.72, "dz": -0.3},
 }
@@ -33,6 +33,7 @@ const DOORS := {
 	&"taxi": {"z0": -0.36, "z1": 0.70, "x": 0.95, "open": 1.18},
 	&"van": {"z0": -0.20, "z1": 0.82, "x": 0.98, "open": 1.18},
 	&"truck": {"z0": 2.05, "z1": 3.00, "x": 1.16, "open": 1.18},
+	&"bus": {"z0": 4.40, "z1": 5.12, "x": 1.21, "open": 1.18},      # (2026-11-22: the bus had none)
 }
 ## the surfaces build_cars.py writes -> which of the street's MultiMeshes draws them ("CarsTrim-" takes the parts and the lights as two surfaces; the old "CarsNeon-" is not drawn)
 const GROUPS: Array[StringName] = [&"CarPaint", &"CarParts", &"CarGlass", &"CarLights", &"CarDome"]      # (the order is the sky traffic's `part`, hub_life.gd: new ones go last)

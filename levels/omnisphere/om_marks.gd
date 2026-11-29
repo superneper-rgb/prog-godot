@@ -53,7 +53,7 @@ var core: Node3D
 var core_mat: Material
 var core_halo: MeshInstance3D
 var ring: Node3D
-var ring_w := .05
+var ring_w := 0.0      # (was .05: it turned. Stopped 2026-11-20: the three emitter decks, om_decks.gd, are bolted to it and stand still)
 var ring_fall := 0.0
 var ring_hit := false
 var west_panel: Node3D
@@ -356,14 +356,14 @@ func _update_det(dt: float) -> void:
 	(det.ball as MeshInstance3D).scale = Vector3.ONE * maxf(.01, ORAD * 2.1 * _sm(b / .5))
 	var bm: ShaderMaterial = det.ball.material_override
 	bm.set_shader_parameter(&"uOpacity", 1.0 - _sm((b - .4) / 2.2))
-	bm.set_shader_parameter(&"uHeat", 1.3 - minf(.5, b * .3))
+	bm.set_shader_parameter(&"uHeat", 1.04 - minf(.42, b * .3))      # (was 1.3 falling to .8: with the fire, the shell and the halo stacked on it the whole blast sat at white. Cooler, so the orange and the dark red in it show: user 2026-11-20)
 	var fire_r := ORAD * (1.0 + 2.9 * _sm(b / 2.2)) * (1.0 + b * .04)      # ~260 m out: it rolls after the lifter, which is ~330 m out by then
 	var fire: MeshInstance3D = det.fire
 	fire.scale = Vector3.ONE * fire_r
 	fire.position.y = OMNI.y + maxf(0.0, b - 1.0) * 10.0
 	var fm: ShaderMaterial = fire.material_override
 	fm.set_shader_parameter(&"uOpacity", .95 * (1.0 - _sm((b - 2.0) / 7.0)))
-	fm.set_shader_parameter(&"uHeat", maxf(.35, 1.0 - b * .07))
+	fm.set_shader_parameter(&"uHeat", maxf(.34, .86 - b * .06))
 	for p: Dictionary in det.puffs:
 		var u := _sm((b - .15) / .8) * (1.0 - _sm((b - 3.0) / 6.0))
 		var sp: MeshInstance3D = p.sp
@@ -371,13 +371,13 @@ func _update_det(dt: float) -> void:
 		sp.scale = Vector3.ONE * (fire_r * float(p.s) * (1.0 + .15 * sin(b * 2.0 + float(p.ph))))
 		MsKit.tint(sp, Color(1.0, .45 + .25 * maxf(0.0, 1.0 - b / 4.0), .14), .55 * u)
 	(det.shell as MeshInstance3D).scale = Vector3.ONE * (20.0 + 950.0 * _sm(b / 3.0))
-	MsKit.opa(det.shell, .5 * (1.0 - _sm(b / 3.0)))
+	MsKit.opa(det.shell, .26 * (1.0 - _sm(b / 3.0)))
 	var fr := 1.0 - pow(1.0 - minf(1.0, b / 4.5), 2.0)
 	(det.flat as MeshInstance3D).scale = Vector3.ONE * (20.0 + 1500.0 * fr)
 	MsKit.opa(det.flat, .95 * (1.0 - _sm((b - 1.0) / 3.5)))
 	(det.light as OmniLight3D).light_energy = 900.0 * pow(maxf(0.0, 1.0 - b / 3.5), 2.0) / PI / 40.0      # (JS candela on a 2400 m range: Godot's falloff is its own, this level matches by eye)
 	core_halo.scale = Vector3.ONE * (ORAD * 3.6 * (2.4 + b * 1.5))
-	MsKit.opa(core_halo, maxf(0.0, 1.0 - b / 2.5))
+	MsKit.opa(core_halo, .6 * maxf(0.0, 1.0 - b / 2.5))
 	if b < 3.2:
 		boom_t -= dt
 		if boom_t <= 0.0:
@@ -524,7 +524,7 @@ func reset_sphere() -> void:
 	ring.visible = true
 	ring.position.y = OMNI.y
 	ring.rotation = Vector3(0.0, ring.rotation.y, 0.0)
-	ring_w = .05
+	ring_w = 0.0
 	sphere_g.visible = true
 	sphere_g.scale = Vector3.ONE
 	core.visible = true

@@ -1,10 +1,10 @@
 class_name OmSummit
 extends RefCounted
-## OMNISPHERE: THE SUMMIT (JS summit.js), the top of the collapse. THE LIFT: the feed riser's service lift, under fire, until a pulse out of the core kills the hoist and the safety dogs catch the cage; jetpack up the ledges. THE RING: a walkway 8 m wide, 170 m up, turning (it carries you). THE EMITTERS: each one has a garrison that feeds its armour (om_ringfight.gd: new, user 2026-11-15; the JS opened the shutters on a timer and the ring was empty); kill the guards and its shutters blow open for good; shoot the capacitor bank behind them. When one dies its beam cuts out and the current it held goes home: a bolt from the core down to Juniper. Three and he is whole again and the sphere starts coming apart. THE JUMP: the heavy lifter swings round under you with its ramp down; go over the railing and the dive takes it from there. Everything is laid out relative to the Omnisphere's axis.
+## OMNISPHERE: THE SUMMIT (JS summit.js), the top of the level. THE EMITTERS: three field emitters on the containment ring, 170 m up, hold Juniper's current in the core. Reworked (user, 2026-11-20): you no longer ride the riser's lift and climb its ledges to get here (Juniper throws you: om_escape.gd), the ring no longer turns, and an emitter's shutters are no longer held shut by its guards: they blow open the moment its fight starts (om_ringfight.gd has the fights, the decks they are fought on and the flights between them). Shoot the capacitor bank. When one dies its beam cuts out and the current it held goes home: a bolt from the core down to Juniper. Three and he is whole again and the sphere starts coming apart. THE JUMP: the heavy lifter swings round under you with its ramp down; go over the edge and the dive takes it from there. Everything is laid out relative to the Omnisphere's axis. (The riser's lift cage still stands at the foot of its shaft: scenery now.)
 
-const TOWER := {"low_y": 67.4, "jam_y": 155.0, "top_y": 173.5}
 const SHAFT := {"u0": -95.0, "u1": -89.0, "w0": 6.5, "w1": 11.5}
 const EM_WARN := .5
+const EM_HP: Array[float] = [700.0, 900.0, 500.0]      # A, B; C goes when the gunship comes down on it (were 260 each, behind shutters)
 const R0 := 73.0      # the ring's walkway radii (landmark.js RING: orad + 7, orad + 15.5)
 const R1 := 81.5
 const LIFT_R := 128.0
@@ -59,7 +59,7 @@ var cables: Array[MeshInstance3D] = []
 var lift_floor: World.Solid
 var lift_rails: Array = []
 var lift_gate: World.Solid
-var lift := {"y": 67.4, "v": 0.0, "ph": "down", "t": 0.0, "gate": 0.0, "jolt": 0.0, "bucket": 0.0, "caught": false}
+var lift := {"y": 67.4, "gate": 0.0, "jolt": 0.0}      # (parked at the foot of the shaft)
 var ems: Array[Em] = []
 var bolt_r: OmRibbon
 var aura_r: OmRibbon
@@ -73,7 +73,7 @@ var lifter: OmCraft.Cargo
 var ride := {"ph": "off", "t": 0.0, "ang": 0.0, "from": Vector3.ZERO, "pos": Vector3.ZERO, "yaw": 0.0, "circ": 0.0, "lock_ang": false}
 var pilot_name := "TOMMY"
 var later: Array = []
-var st := {"t": 0.0, "on": false, "ring_on": false, "final": -1.0, "fail_t": 0.0, "spark_t": 0.0, "fall_t": 0.0, "drop_t": 0.0, "music": false, "aura_t": 0.0}
+var st := {"t": 0.0, "on": false, "ring_on": false, "final": -1.0, "music": false, "aura_t": 0.0}
 var beacon_g: Node3D
 var beacon_parts: Array = []
 var layer: CanvasLayer
@@ -84,7 +84,9 @@ var spots := {}
 var font: Font
 var ring_g: Node3D
 var fight: OmRingFight
-var last_rot := 0.0
+var ally: OmAlly
+var flight: OmFlight
+var bar_on := false
 
 
 static func X(u: float) -> float:
@@ -104,8 +106,10 @@ static func _sm(u: float) -> float:
 	return u * u * (3.0 - 2.0 * u)
 
 
-func _init(p_lv: ExportedLevel, p_sec: OmSecurity, p_sets: OmSets, p_craft: OmCraft, p_audio: OmAudio, p_marks: OmMarks, p_act2: OmAct2, p_alarm: Callable) -> void:
+func _init(p_lv: ExportedLevel, p_sec: OmSecurity, p_sets: OmSets, p_craft: OmCraft, p_audio: OmAudio, p_marks: OmMarks, p_act2: OmAct2, p_ally: OmAlly, p_flight: OmFlight, p_alarm: Callable) -> void:
 	lv = p_lv
+	ally = p_ally
+	flight = p_flight
 	W = lv.world
 	sec = p_sec
 	sets = p_sets
@@ -176,14 +180,17 @@ func _init(p_lv: ExportedLevel, p_sec: OmSecurity, p_sets: OmSets, p_craft: OmCr
 			e.steam.append([sp, j])
 		e.beacon = sec.shoot_beacon(e.g, Vector3(R0 + .9, 2.9, 0), 2.8, 0x6dffb8)
 		e.beacon.set_on(false)
-		e.T = OmProp.make(9800 + k, 0.0, 0.0, 0.0, 1.15, 2.9, 260.0)
+		e.T = OmProp.make(9800 + k, 0.0, 0.0, 0.0, 1.15, 2.9, EM_HP[k])
+		e.last_hp = EM_HP[k]
 		e.armor = W.add({"kind": "box", "cx": 0.0, "cz": 0.0, "hx": .3, "hz": 2.05, "top": DECK + 3.5, "bottom": DECK - .3, "tag": "wall"})
 		# the housing and the backing plate are solid: you can stand on top of an emitter (it carries you round with the ring)
 		e.body = [W.add({"kind": "box", "cx": 0.0, "cz": 0.0, "hx": 2.4, "hz": 3.35, "top": OY + 5.72, "bottom": OY - .3, "tag": "plat"}), W.add({"kind": "box", "cx": 0.0, "cz": 0.0, "hx": .7, "hz": 4.5, "top": OY + 2.8, "bottom": OY - 3.2, "tag": "plat"})]
 		ems.append(e)
 		_place_em(e)
-	fight = OmRingFight.new(lv, sec, sets, audio, marks, craft, act2, ems)
-	last_rot = ring_g.rotation.y
+	fight = OmRingFight.new(lv, sec, sets, audio, marks, craft, act2, ally, flight, ems)
+	fight.on_boss_down = func() -> void: _kill_em(ems[2])
+	for e in ems:      # (the ring sits where the fight put it)
+		_place_em(e)
 	bolt_r = OmRibbon.new(root, 0xd8fff2)
 	aura_r = OmRibbon.new(root, 0xd8fff2)
 	bolt_light = OmniLight3D.new()
@@ -223,7 +230,11 @@ func _init(p_lv: ExportedLevel, p_sec: OmSecurity, p_sets: OmSets, p_craft: OmCr
 	ride_mark = _mark_label()
 	for e in ems:
 		e.lbl = _mark_label()
-	spots = {"station": Vector3(X(-80.0), TOWER.low_y, Z(9.0)), "cage": Vector3(X(cu), TOWER.low_y, Z(cw)), "jam": Vector3(X(cu + 1.0), TOWER.jam_y, Z(cw)), "top": Vector3(X(-92.0), TOWER.top_y, Z(0.0)), "bridge_end": Vector3(X(-78.6), TOWER.top_y, Z(0.0)), "ring_drop": Vector3(X(-77.5), DECK, Z(0.0))}
+	# where the level's objectives point and put you back: where the throw lands you, each emitter's deck, the lip of each flight and where it sets you down
+	spots = {"land": OmRingFight.pt(OmRingFight.LAND, 79.0), "lip0": OmRingFight.pt(OmRingFight.FLY_FROM[0], OmRingFight.RM), "lip1": OmRingFight.pt(OmRingFight.FLY_FROM[1], OmRingFight.RM),
+		"to0": OmRingFight.pt(OmRingFight.FLY_TO[0][0], OmRingFight.FLY_TO[0][1]), "to1": OmRingFight.pt(OmRingFight.FLY_TO[1][0], OmRingFight.FLY_TO[1][1])}
+	for k in 3:
+		spots["deck%d" % k] = fight.decks.decks[k].pt(0.0, 9.0, -.06)
 	_place_lift()
 
 
@@ -247,16 +258,11 @@ func _place_lift() -> void:
 		s.set_span(y, y + 1.15)
 	lift_gate.set_span(y, y + 1.15)
 	lift_gate.set_off(float(lift.gate) < .5)
-	# the hoist cables: from the yoke up to the sheaves (gone once they part)
+	# the hoist cables: from the yoke up to the sheaves
 	for m in cables:
-		m.visible = lift.ph != "jammed" and lift.ph != "snap"
 		var h := maxf(.1, 185.2 - (y + 5.5))
 		m.scale.y = h
 		m.position.y = y + 5.5 + h / 2.0
-
-
-func on_lift(P: Player) -> bool:
-	return P != null and not P.dead and absf(P.y - lift_floor.top) < .3 and lift_floor.top_at(P.x, P.z) != null
 
 
 func on_ring(P: Player) -> bool:
@@ -264,6 +270,14 @@ func on_ring(P: Player) -> bool:
 		return false
 	var r := U.hyp(P.x - OX, P.z - OZ)
 	return r > R0 and r < R1 and absf(P.y - DECK) < .3
+
+
+## standing on the ring or on one of the decks bolted to it
+func up_here(P: Player) -> bool:
+	if P == null or P.dead or not P.grounded:
+		return false
+	var r := U.hyp(P.x - OX, P.z - OZ)
+	return r > R0 - 5.5 and r < 101.0 and P.y > DECK - .4 and P.y < DECK + 7.0
 
 
 ## keep the emitters' target, armour, housing and beacon in the ring's turning frame
@@ -288,14 +302,6 @@ func ems_dead() -> int:
 		if e.dead:
 			n += 1
 	return n
-
-
-## standing on anything the ring carries: the walkway, an emitter's housing or its backing plate
-func _on_ring_frame(P: Player) -> bool:
-	if P == null or P.dead or not P.grounded:
-		return false
-	var r := U.hyp(P.x - OX, P.z - OZ)
-	return r > R0 - 5.2 and r < R1 and P.y > DECK - .3 and P.y < OY + 6.0
 
 
 func _chest() -> Vector3:
@@ -471,29 +477,18 @@ func _marks(P: Player) -> void:
 			continue
 		var w := e.cap_glow.global_position
 		var d := roundi(w.distance_to(Vector3(P.x, P.y + 1.4, P.z)))
-		if e.k != ems_dead():      # one at a time: the others stay armoured until their turn
+		if e.k != ems_dead() or (e.k == 2 and fight.boss_due):      # one at a time; the last is the gunship's to break (the boss bar is its mark)
 			e.lbl.visible = false
 			continue
 		var open := e.ph == "open" or e.ph == "warn"
 		var nm := "ABC"[e.k]
-		var left := fight.guards_left()
-		_screen_mark(e.lbl, w + Vector3(0, 4.6, 0), ("SHOOT  -  EMITTER " + nm if open else "EMITTER " + nm + ("  -  %d GUARDS" % left if left > 0 else "  ARMOURED")) + "\n%d M" % d, Color("#8dffb4") if open else Color("#ffb43c"))
+		_screen_mark(e.lbl, w + Vector3(0, 4.6, 0), ("SHOOT  -  EMITTER " + nm if open else "EMITTER " + nm) + "\n%d M" % d, Color("#8dffb4") if open else Color("#ffb43c"))
 
 
 func _after(t: float, fn: Callable) -> void:
 	later.append({"t": t, "fn": fn})
 
 
-func _jam() -> void:
-	lift.ph = "snap"
-	lift.v = 0.0
-	lift.t = 0.0
-	audio.play_at("liftSnap", Vector3(X(cu), float(lift.y) + 4.0, Z(cw)))
-	marks.pulse({"max": 260.0, "kick": 1.6})
-	alarm.call(8.0)
-	Game.fx.sparks(Vector3(X(cu), 185.0, Z(6.8)), 50, 14.0, null, 0xffc060)
-	sets.boom(X(cu), 185.5, Z(6.8), 5.0, 0.0, {"harmless": true})
-	Game.hud.toast("THE HOIST IS GONE  -  CLIMB", 2.4)
 
 
 func _kill_em(e: Em) -> void:
@@ -515,7 +510,7 @@ func _kill_em(e: Em) -> void:
 	var n := ems_dead()
 	# BUG-110 (tracker): the last emitter only said the containment was gone, so nothing told the player the objective was done. Godot only; the three.js toast had no such line.
 	fight.on_kill(n)
-	Game.hud.toast("EMITTER %s DOWN  -  %d TO GO" % ["ABC"[e.k], 3 - n] if n < 3 else "OBJECTIVE COMPLETE  -  CONTAINMENT IS GONE", 2.4 if n < 3 else 3.2)
+	Game.hud.toast("EMITTER %s DOWN  -  %d TO GO" % ["ABC"[e.k], 3 - n] if n < 3 else "ALL THREE DOWN  -  THE OMNISPHERE IS GOING", 2.4 if n < 3 else 3.2)
 	_after(.45, func() -> void:
 		power = n
 		_strike()
@@ -551,52 +546,6 @@ func finale() -> void:
 
 func update(dt: float, P: Player, C: Combat) -> void:
 	var fx: Variant = Game.fx
-	# the lift
-	if lift.ph == "ride":
-		lift.t = float(lift.t) + dt
-		lift.gate = minf(1.0, float(lift.gate) + dt * 2.0)
-		if float(lift.t) > .8:
-			lift.v = minf(7.5, float(lift.v) + dt * 2.2)
-		var was: float = lift.y
-		var rider := on_lift(P)
-		lift.y = float(lift.y) + float(lift.v) * dt
-		_place_lift()
-		if rider:
-			P.y = lift_floor.top
-			if P.vy < 0.0:
-				P.vy = 0.0
-			P.grounded = true
-		lift.bucket = float(lift.bucket) - dt
-		if float(lift.bucket) <= 0.0:
-			lift.bucket = .25
-			fx.sparks(Vector3(X(float(SHAFT.u0) + .3), float(lift.y) + 1.0, Z(float(SHAFT.w0) + .1)), 3, 3.0, null, 0xffc060)
-		var jy := float(TOWER.jam_y) + 3.0
-		if was < jy and float(lift.y) >= jy:
-			_jam()
-	elif lift.ph == "snap":
-		lift.t = float(lift.t) + dt
-		var t: float = lift.t
-		var rider := on_lift(P)
-		lift.y = maxf(TOWER.jam_y, float(lift.y) - (14.0 * t if t < .5 else 0.0) * dt * 6.0)
-		if t > .5 and float(lift.y) > float(TOWER.jam_y):
-			lift.y = TOWER.jam_y
-		lift.jolt = sin((t - .5) * 40.0) * .12 * (1.0 - (t - .5) * 2.0) if t > .5 and t < 1.0 else 0.0
-		_place_lift()
-		if rider:
-			P.y = lift_floor.top
-			if P.vy < 0.0:
-				P.vy = 0.0
-			P.grounded = true
-		if t > .5 and not lift.caught:
-			lift.caught = true
-			var at := Vector3(X(cu), lift.y, Z(float(SHAFT.w0) + .2))
-			fx.sparks(at, 60, 10.0, null, 0xffd080)
-			fx.shake = maxf(fx.shake, 1.2)
-			audio.play_at("groan", at)
-		if t > 1.2:
-			lift.ph = "jammed"
-			lift.jolt = 0.0
-			_place_lift()
 	if not st.on or P == null:
 		return
 	for i in range(later.size() - 1, -1, -1):
@@ -605,30 +554,11 @@ func update(dt: float, P: Player, C: Combat) -> void:
 			var f: Callable = later[i].fn
 			later.remove_at(i)
 			f.call()
-	fight.park(dt, lift.ph != "down" and not st.ring_on)      # (on the way up: the ring brings the first emitter round to the drop)
-	# the ring turns under you (carry) ...
-	var dq := ring_g.rotation.y - last_rot      # (what it really turned: the seizing ring lurches, om_ringfight.gd)
-	last_rot = ring_g.rotation.y
-	if absf(dq) > .05:      # a checkpoint load put the ring somewhere else
-		dq = 0.0
-	fight.update(dt, P, C, dq, st.ring_on and float(st.final) < 0.0)
-	if _on_ring_frame(P):
-		var dx := P.x - OX
-		var dz := P.z - OZ
-		var c := cos(dq)
-		var s := sin(dq)
-		P.x = OX + dx * c + dz * s
-		P.z = OZ - dx * s + dz * c
-		P.yaw += dq
-	# ... and the slip shoe throws sparks off its rim
-	st.spark_t = float(st.spark_t) - dt
-	if float(st.spark_t) <= 0.0:
-		st.spark_t = .08 + randf() * .1
-		fx.sparks(Vector3(X(-81.75), OY + .4, Z(_R(-1, 1))), 4, 6.0, null, 0x9dffd8)
-	# the emitters: shut while a guard of its garrison lives -> warn -> open for good; shoot the bank
+	fight.update(dt, P, C, st.ring_on and float(st.final) < 0.0)
+	# the emitters: shut until its fight starts -> warn -> open for good; shoot the bank
 	var act := ems_dead()      # they are fought in order: 0, 1, 2
-	var down := fight.guards_down(ems_dead())
 	var T: float = st.t
+	_boss_bar(act)
 	for e in ems:
 		_place_em(e)
 		if e.dead:
@@ -648,11 +578,13 @@ func update(dt: float, P: Player, C: Combat) -> void:
 			e.beacon.set_on(false)
 			continue
 		e.t -= dt
-		if e.ph == "shut" and e.k == act and down:
+		if e.ph == "shut" and e.k == act and e.k < 2 and fight.live(act):      # (the last one never opens: the gunship is brought down on it)
 			e.ph = "warn"
 			e.t = EM_WARN
-			audio.play_at("emVent", e.cap_glow.global_position)
-			Game.hud.toast("ARMOUR DOWN  -  SHOOT THE CAPACITORS", 2.6)
+			var cp := e.cap_glow.global_position
+			audio.play_at("emVent", cp)
+			sets.boom(cp.x, cp.y, cp.z, 3.0, 0.0, {"harmless": true})
+			Game.hud.toast("EMITTER %s  -  SHOOT THE CAPACITORS" % "ABC"[e.k], 3.0)
 		elif e.ph == "warn" and e.t <= 0.0:
 			e.ph = "open"
 		var want := 1.0 if e.ph == "open" else 0.0
@@ -725,10 +657,9 @@ func update(dt: float, P: Player, C: Combat) -> void:
 		_insert_camera()
 		if float(ins.t) >= float(ins.dur):
 			ins.on = false
-	# after the last emitter: the ring starts to go (explosions closing in from both sides along it), the lifter comes round
+	# after the last emitter: the ring starts to go (OmRingFight's run: it falls away behind you), the lifter comes round
 	if float(st.final) >= 0.0:
 		st.final = float(st.final) + dt
-		# (the ring's end is OmRingFight's run now: it falls away behind you. The JS closed explosions in from both sides and threw you off after 13 s)
 	_update_lifter(dt, P)
 	_marks(P)
 	if ride.ph == "hold":
@@ -742,42 +673,36 @@ func update(dt: float, P: Player, C: Combat) -> void:
 			MsKit.opa(m, float(beacon_parts[k][1]) * (.45 + .3 * sin(T * 6.0 + k)))
 	else:
 		beacon_g.visible = false
-	# a fall before the job is done: caught and put back on the last checkpoint's spot (no 170 m wait for the magma)
-	if st.ring_on and float(st.final) < 0.0 and P.y < float(TOWER.jam_y) - 8.0 and not P.dead and not fight.safe_ok:      # (on the broken ring the fight puts him back on the piece he fell from)
-		st.fall_t = float(st.fall_t) + dt
-		if float(st.fall_t) > .25:
-			st.fall_t = 0.0
-			P.reset()
-			Game.rig.snap_to(P)
-	else:
-		st.fall_t = 0.0
 
 
-## the escape stage proper (the riser and the ring are live)
+## the active emitter's charge (or the gunship's hull, at the last one) on the kit's boss bar
+func _boss_bar(act: int) -> void:
+	var bar: Variant = null
+	if st.ring_on and float(st.final) < 0.0 and act < 3 and not ins.on:
+		var b := fight.boss
+		if act == 2 and b != null and b.ph != "done" and b.ph != "crash":
+			bar = {"name": "FOINT GUNSHIP", "f": clampf(b.T.hp / OmRingFight.BOSS_HP, 0.0, 1.0), "hot": b.ph == "stagger"}
+		elif act < 2 and fight.live(act) and not ems[act].dead:
+			bar = {"name": "FIELD EMITTER %s" % "ABC"[act], "f": clampf(ems[act].T.hp / EM_HP[act], 0.0, 1.0)}
+	if bar != null or bar_on:
+		lv.bo.boss_bar(bar)
+	bar_on = bar != null
+
+
+## the escape stage proper (the ring is live)
 func start() -> void:
 	st.on = true
 
 
-func jammed() -> bool:
-	return lift.ph == "jammed"
+## the finale's score comes in (the throw)
+func score() -> void:
+	if not st.music:
+		st.music = true
+		audio.cue("musicFinale", 1.5)
 
 
-## the ride starts when he steps into the cage. The finale score starts with the ride up
-func try_ride(P: Player) -> bool:
-	if lift.ph == "down" and on_lift(P):
-		lift.ph = "ride"
-		lift.t = 0.0
-		lift.v = 0.0
-		audio.play_at("liftStart", Vector3(X(cu), lift.y, Z(cw)))
-		audio.pa("riser")
-		if not st.music:
-			st.music = true
-			audio.cue("musicFinale", 3.0)
-		return true
-	return false
-
-
-func ring(on: bool = true) -> void:
+## the ring is live (music, the lifter circling below). begin: the next emitter's fight starts with it (false: a flight between two of them)
+func ring(on: bool = true, begin: bool = true) -> void:
 	if on and not st.ring_on and not st.music:      # (a checkpoint on the ring: the score comes in partway through)
 		st.music = true
 		audio.cue("musicFinale", 2.5, 45.0)
@@ -785,8 +710,7 @@ func ring(on: bool = true) -> void:
 		_circle()
 		Game.hud.toast("%s IS CIRCLING BELOW  -  YOUR WAY OUT" % pilot_name, 3.2)
 	st.ring_on = on
-	if on:
-		marks.ring_w = 0.0 if fight.seized else .05
+	if on and begin:
 		fight.begin(ems_dead())
 
 
@@ -808,7 +732,8 @@ func take_lifter() -> void:
 	ride.ph = "dive"
 
 
-func reset(stage: String, obj: int, _retry: bool) -> void:
+## dead: how many emitters are already down at this checkpoint
+func reset(stage: String, dead: int, _retry: bool) -> void:
 	if st.music:
 		audio.cue("", 1.5)
 	later.clear()
@@ -816,8 +741,6 @@ func reset(stage: String, obj: int, _retry: bool) -> void:
 	st.ring_on = false
 	st.music = false
 	st.final = -1.0
-	st.fail_t = 0.0
-	st.fall_t = 0.0
 	power = 0
 	bolt.t = -1.0
 	bolt_r.node.visible = false
@@ -825,12 +748,9 @@ func reset(stage: String, obj: int, _retry: bool) -> void:
 	bolt_light.light_energy = 0.0
 	jun_light.light_energy = 0.0
 	ins.on = false
-	lift.ph = "down"
-	lift.y = TOWER.low_y
-	lift.v = 0.0
-	lift.gate = 0.0
-	lift.jolt = 0.0
-	lift.caught = false
+	if bar_on:
+		lv.bo.boss_bar(null)
+		bar_on = false
 	for e in ems:
 		e.dead = false
 		e.ph = "shut"
@@ -856,20 +776,15 @@ func reset(stage: String, obj: int, _retry: bool) -> void:
 	beacon_g.visible = false
 	ride_mark.visible = false
 	jun.boost = 0.0
-	fight.reset(clampi(obj - 8, 0, 3) if stage == "escape" else 0, stage == "escape")
-	last_rot = ring_g.rotation.y
-	if stage == "escape":
-		if obj >= 6:      # past the lift
-			lift.ph = "jammed"
-			lift.y = TOWER.jam_y
-			lift.gate = 1.0
-		var dead := maxi(0, obj - 8)      # em1.. objectives: that many emitters already down
-		for i in mini(3, dead):
-			var e := ems[i]
-			e.dead = true
-			e.dead_t = 9.0
-			e.T.dead = true
-			for L: Array in e.leaves:
-				(L[0] as Node3D).visible = false
-		power = mini(3, dead)
-	_place_lift()
+	dead = clampi(dead, 0, 3) if stage == "escape" else 0
+	fight.reset(dead, stage == "escape")
+	for i in dead:
+		var e := ems[i]
+		e.dead = true
+		e.dead_t = 9.0
+		e.T.dead = true
+		for L: Array in e.leaves:
+			(L[0] as Node3D).visible = false
+	power = dead
+	for e in ems:
+		_place_em(e)

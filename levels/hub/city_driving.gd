@@ -81,7 +81,7 @@ func release_all() -> void:
 	detach()      # (now, not at the deferred free: a hub entered from the hub (RETURN TO MENU) has registered its own types by then, and the old erase took them away: no car could be driven again)
 
 
-## a drivable model of a car type for the vehicle controller (+Z forward): FOINT CITY's own fleet (city_cars.gd; the JS's exported car_<kind>.glb models and their grime are no longer used), in the colour it had in the street, with its lamps, its driver's door (the bus and the alien craft have none: the controller plays getting in without it) and its steering wheel.
+## a drivable model of a car type for the vehicle controller (+Z forward): FOINT CITY's own fleet (city_cars.gd; the JS's exported car_<kind>.glb models and their grime are no longer used), in the colour it had in the street, with its lamps, its driver's door (the alien craft have none: the controller plays getting in without it) and its steering wheel.
 func make_model(kind: StringName, colour: int, glow: int = 0, seed: int = 0) -> Vehicles.VModel:
 	return build_model(traffic.kit, J["car_models"][String(kind)], kind, colour, glow, seed)
 
@@ -272,11 +272,10 @@ func make_vehicle(e: CityTraffic.Car) -> Vehicles.Veh:
 				driven = null
 			traffic.player_driving = false
 			veh.data.left = clock,
-		"on_wreck": func(veh: Vehicles.Veh) -> void:
-			if veh.data.get("occupied", false):
-				veh.data.occupied = false
-				e.seated_npc = false
-			veh.data.bailed = true
+		"on_wreck": func(veh: Vehicles.Veh) -> void:      # (whoever is still in it bails out as soon as it is slow enough: tick. It used to take him away on the spot, 2026-11-22: shot cars lost their people)
+			if not veh.data.get("occupied", false):
+				veh.data.bailed = true
+			veh.data.knocked = true
 			veh.data.no_enter = true
 			if veh.data.get("left") == null and veh.driver == false:
 				veh.data.left = clock,
@@ -456,7 +455,7 @@ func tick(dt: float, driven_now: Variant, player: Player) -> void:
 		traffic.sync(e, v.x, v.z, v.yaw, v.speed)
 		e.y = v.y
 		if v.data.get("knocked", false) and not v.data.get("bailed", false) and not v.driver:      # knocked loose: its driver gets out once it stands (at once if it burns), and runs
-			if v.speed < 0.4 or (v.fire > 0.0 and v.speed < 4.0):
+			if v.speed < 0.4 or ((v.fire > 0.0 or v.wrecked) and v.speed < 4.0):
 				v.data.bailed = true
 				if v.data.get("occupied", false):
 					v.data.occupied = false

@@ -212,7 +212,7 @@ func update(dt: float, p: Player) -> void:
 		yaw_vel = 0.0
 		lead_x = 0.0
 		lead_z = 0.0
-	elif not look_active and not strafing and not p.aiming and not p.punching and (p.mode == &"normal" or p.mode == &"swim") and p.wall_run == null and not (pull_eff > 0.3):
+	elif not look_active and not strafing and not p.aiming and not p.punching and not p.melee_on and (p.mode == &"normal" or p.mode == &"swim") and p.wall_run == null and not (pull_eff > 0.3):
 		_follow(dt, p)
 	elif p.mode == &"pole" or p.wall_run != null:
 		follow_t = 0.0      # no snap of the auto-follow swing when a grab / wall run takes over

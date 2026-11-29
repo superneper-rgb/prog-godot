@@ -43,6 +43,7 @@ const BASKET := [179.2, 182.6, 199.4, 202.6]      # crane A's man-basket, waitin
 const MAST_B := Vector3(187.6, Y0, 182.1)      # (its jib runs west right over the beam bundle)
 const TOP_B := 26.0
 const JIB_B_Y := 27.5
+const PANEL := [147.75, 154.0, 204.4, 211.2]      # x0, x1, z0, z1: the top slab's west bay the mech smashes down through (sambo_mech.gd), its own piece of slab
 
 var world: World
 var full := false
@@ -62,6 +63,8 @@ var jib_a: Node3D                  # crane A's slewing part (rotation.y about th
 var trolley_a: Node3D
 var hook_b: Node3D
 var beacons: Array[Node3D] = []
+var panel: Node3D                  # the top slab's breakaway bay (PANEL) and its collider
+var panel_solid: World.Solid = null
 var floods: Array[Light3D] = []
 # batches
 var _steel: PalaceKit.Batch
@@ -74,6 +77,9 @@ var _bulb: PalaceKit.Batch
 var _cable: PalaceKit.Batch
 var _cwt: PalaceKit.Batch
 var _mats := {}
+var noise: NoiseTexture2D             # the stain noise the ground, the timber and the dressing share
+var dress: PalaceDress = null         # the yard, the floors' clutter and the lamps (the level only: palace_dress.gd)
+var heads: PalaceKit.Merge            # the flood towers' lamp heads
 
 
 static func ly(k: int) -> float:
@@ -105,6 +111,9 @@ func build(parent: Node3D, w: World, p_full: bool) -> void:
 	if full:
 		_props()
 		_route_solids()
+		dress = PalaceDress.new()
+		dress.build(self)
+	heads.commit(root, "FloodHeads")
 	b.commit(root, "_site")
 	_steel.commit(root, "Steel")
 	_cols.commit(root, "Columns")
@@ -113,6 +122,8 @@ func build(parent: Node3D, w: World, p_full: bool) -> void:
 	_crane.commit(root, "CraneSteel")
 	_rebar.commit(root, "Rebar")
 	_bulb.commit(root, "Bulbs")
+	if _socket != null:
+		_socket.commit(root, "Sockets")
 	_cable.commit(root, "Cables")
 	_cwt.commit(root, "Counterweights")
 	_signs()
@@ -121,28 +132,33 @@ func build(parent: Node3D, w: World, p_full: bool) -> void:
 # ---------------------------------------------------------------------------------------------- materials
 
 func _materials() -> void:
-	b.tex("deck", "concrete_floor_worn_001", {"tile": 3.2, "tint": Color(0.36, 0.35, 0.39), "puddles": 1.0, "growth": 0.0})
-	b.tex("slab", "concrete_floor_worn_001", {"tile": 3.0, "tint": Color(0.5, 0.49, 0.52), "puddles": 0.8, "growth": 0.0})
+	noise = PalaceKit.noise_tex(41, 0.012)
+	# (2026-11-20 quality pass: the deck and the slabs were the shared UNDERFOINT surface, whose puddles were black blots with nothing to mirror; now palace_ground.gdshader: mud,
+	# the lorries' tracks, sand and gravel spill, wet concrete and water that mirrors the night, the slabs' setting-out marks)
+	b.mats["deck"] = ground_mat(3.2, Color(0.4, 0.39, 0.42) if full else Color(0.36, 0.35, 0.39), 1.0, 0.0)
+	(b.mats["deck"] as ShaderMaterial).set_shader_parameter(&"sand_base", 1.0)      # (the lot is sand and dirt: user, 2026-11-20 "the ground of the site still isn't sand")
+	b.mats["slab"] = ground_mat(3.0, Color(0.68, 0.67, 0.69) if full else Color(0.5, 0.49, 0.52), 0.0, 1.0)      # (fresh concrete on the site: lighter, so the floods' pools read on it)
 	b.tex("core", "cracked_concrete_wall", {"tile": 3.0, "tint": Color(0.46, 0.45, 0.48), "growth": 0.05})
 	b.tex("hoard", "oriented_strand_board", {"tile": 2.44, "tint": Color(0.17, 0.12, 0.22), "growth": 0.0})       # painted FOINT violet-black over the chipboard
 	b.tex("osb", "oriented_strand_board", {"tile": 2.44, "tint": Color(0.78, 0.68, 0.55), "growth": 0.0})
 	b.tex("ply", "plywood", {"tile": 2.44, "tint": Color(0.72, 0.6, 0.48), "growth": 0.0, "puddles": 0.4})
-	b.tex("metaldeck", "corrugated_iron_02", {"tile": 1.4, "tint": Color(0.42, 0.42, 0.47), "puddles": 0.5, "growth": 0.0})
-	b.tex("plate", "metal_plate_02", {"tile": 1.6, "tint": Color(0.3, 0.3, 0.34), "puddles": 0.3, "growth": 0.0})
+	# (metal 0.3 on the site: the game draws no reflections (core/material_look.gd), so a fully metallic deck showed only its highlights and read as a black hole under the floods;
+	# the city keeps them dark, its own mass)
+	b.tex("metaldeck", "corrugated_iron_02", {"tile": 1.4, "tint": Color(0.46, 0.46, 0.5), "puddles": 0.5, "growth": 0.0, "metal": 0.3 if full else 1.0})
+	b.tex("plate", "metal_plate_02", {"tile": 1.6, "tint": Color(0.32, 0.32, 0.36), "puddles": 0.3, "growth": 0.0, "metal": 0.3 if full else 1.0})
 	b.mat("pile", Color(0.07, 0.062, 0.09), {"rough": 0.6, "scale": 0.05})
 	b.mat("quay", Color(0.2, 0.19, 0.23), {"rough": 0.8})
-	b.mat("cabin", Color(0.82, 0.8, 0.74), {"rough": 0.6, "metal": 0.2})
+	b.tex("cabin", "corrugated_iron_02", {"tile": 1.2, "tint": Color(0.95, 0.95, 0.9), "growth": 0.0, "metal": 0.15})      # (was a flat off-white: the cabins are clad in ribbed steel)
 	b.mat("cabin_dark", Color(0.12, 0.12, 0.14), {"rough": 0.5})
-	b.mat("brick", Color(0.42, 0.16, 0.1), {"rough": 0.9, "scale": 0.4})
+	b.tex("brick", "brick_wall_001", {"tile": 1.1, "tint": Color(0.85, 0.62, 0.55), "growth": 0.0})      # (was a flat red: stacked bricks)
 	b.mat("bag", Color(0.62, 0.6, 0.55), {"rough": 0.95})
-	b.mat("pallet", Color(0.42, 0.3, 0.18), {"rough": 0.9})
+	b.tex("pallet", "rough_wood", {"tile": 1.0, "tint": Color(0.85, 0.72, 0.56), "growth": 0.0})          # (was a flat brown: sawn timber)
 	b.mat("skip", Color(0.55, 0.38, 0.08), {"rough": 0.6, "metal": 0.4})
 	b.mat("toilet", Color(0.12, 0.32, 0.55), {"rough": 0.5})
 	b.mat("rubber", Color(0.03, 0.03, 0.035), {"rough": 0.8})
-	b.mats["window"] = PalaceKit.glow(Color(0.55, 0.78, 1.0), 1.6)
+	b.mats["window"] = _blinds() if full else PalaceKit.glow(Color(0.55, 0.78, 1.0), 1.6)
 	b.mats["amber"] = PalaceKit.glow(Color(1.0, 0.6, 0.16), 4.0)
 	b.mats["redlamp"] = PalaceKit.glow(Color(1.0, 0.07, 0.04), 7.0)
-	b.mats["flood"] = PalaceKit.glow(Color(0.92, 0.96, 1.0), 9.0)
 	b.mats["stripes"] = PalaceKit.stripes(Color(0.75, 0.06, 0.05), Color(0.92, 0.9, 0.86))
 	b.mats["galv"] = PalaceKit.plain(Color(0.46, 0.48, 0.52), 0.32, 0.85)
 	var steel := PalaceKit.ph("metal_plate_02", {"tile": 1.5, "tint": Color(0.46, 0.14, 0.1), "metal": 0.25, "rough": 1.0})      # red-oxide primer
@@ -152,12 +168,86 @@ func _materials() -> void:
 	_steel = PalaceKit.Batch.new(PalaceKit.ibeam_mesh(), steel)
 	_cols = PalaceKit.Batch.new(PalaceKit.ibeam_mesh(0.4, 0.4, 0.028, 0.02), steel)
 	_tube = PalaceKit.Batch.new(PalaceKit.tube_mesh(6), b.mats["galv"], false)
-	_board = PalaceKit.Batch.new(PalaceKit.box_mesh(), PalaceKit.ph_single("res://assets/third-party/polyhaven/old_planks_02.jpg", Color(0.62, 0.5, 0.38), 1.6, 0.85), true)
+	# the boards: sawn timber with the grain along each board, galvanised bands on the ends (palace_timber.gdshader; was a plank photo laid in world space, its grain across half the boards)
+	_board = PalaceKit.Batch.new(PalaceKit.box_mesh(), timber_mat(Color(0.78, 0.66, 0.5), 1.0, 1.0), true)
 	_crane = PalaceKit.Batch.new(PalaceKit.tube_mesh(6), crane)
 	_rebar = PalaceKit.Batch.new(PalaceKit.tube_mesh(5), PalaceKit.plain(Color(0.22, 0.1, 0.07), 0.75, 0.6), false)
 	_bulb = PalaceKit.Batch.new(PalaceKit.ball_mesh(0.07), PalaceKit.glow(Color(0.72, 0.9, 1.0), 7.0), false)
 	_cable = PalaceKit.Batch.new(PalaceKit.tube_mesh(4), PalaceKit.plain(Color(0.02, 0.02, 0.025), 0.6, 0.3), false)
 	_cwt = PalaceKit.Batch.new(PalaceKit.box_mesh(), PalaceKit.ph("concrete_floor_worn_001", {"tile": 2.0, "tint": Color(0.42, 0.42, 0.44)}))
+
+
+const PHT := "res://assets/third-party/polyhaven/%s/textures/%s_%s_1k.jpg"
+
+
+## The site's ground (palace_ground.gdshader): the deck (mud 1: tracks, mud, spill) or a slab (marks 1: laitance, the setting-out marks)
+func ground_mat(tile: float, tint: Color, mud: float, marks: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://levels/palace/palace_ground.gdshader")
+	for q: Array in [["conc", "concrete_floor_worn_001"], ["mud", "brown_mud_03"], ["sand", "damp_sand"], ["grav", "gravel_floor_02"]]:
+		m.set_shader_parameter(StringName(q[0] + "_alb"), load(PHT % [q[1], q[1], "diff"]))
+		m.set_shader_parameter(StringName(q[0] + "_nor"), load(PHT % [q[1], q[1], "nor_gl"]))
+	m.set_shader_parameter(&"conc_rough", load(PHT % ["concrete_floor_worn_001", "concrete_floor_worn_001", "rough"]))
+	m.set_shader_parameter(&"noise_tex", noise)
+	m.set_shader_parameter(&"tile", tile)
+	m.set_shader_parameter(&"tint", tint)
+	m.set_shader_parameter(&"mud", mud)
+	m.set_shader_parameter(&"marks", marks)
+	m.set_shader_parameter(&"puddles", 1.0 if mud > 0.0 else 0.25)
+	m.set_shader_parameter(&"wet", 1.0 if mud > 0.0 else 0.55)
+	m.set_shader_parameter(&"lot", Vector4(HOARD_X, LZ0 + 0.3, LX1 - 0.4, LZ1 - 0.3))
+	m.set_shader_parameter(&"grid", Vector4(TX[0], TZ[0], TX[1] - TX[0], TZ[1] - TZ[0]))
+	# the lorries' tracks: in at the gate, round to the frame's south-west corner and on along the south strip to the crane, and a spur north to the materials by the office
+	m.set_shader_parameter(&"ruts", PackedVector4Array([Vector4(131.0, 201.0, 139.0, 199.0), Vector4(139.0, 199.0, 141.5, 190.0), Vector4(141.5, 190.0, 146.0, 181.0),
+		Vector4(146.0, 181.0, 170.0, 180.0), Vector4(139.0, 199.0, 141.0, 210.0), Vector4(141.0, 210.0, 140.0, 214.0)]))
+	var none := PackedVector4Array()
+	none.resize(8)
+	m.set_shader_parameter(&"piles", none)
+	return m
+
+
+## The rebar batch and the frame's steel material, for the dressing's stock (palace_dress.gd)
+func rebar_batch() -> PalaceKit.Batch:
+	return _rebar
+
+
+func steel_mat() -> Material:
+	return _mats["steel"]
+
+
+## The site office's windows on the site: lit blinds (slats a little uneven, a few drawn half up) rather than a flat white glow
+func _blinds() -> StandardMaterial3D:
+	var img := Image.create(4, 64, false, Image.FORMAT_RGB8)
+	for y in 64:
+		var lit := 0.3 if y % 4 == 3 else (0.95 if y < 24 else 0.75)
+		for x in 4:
+			img.set_pixel(x, y, Color(lit, lit, lit))
+	img.generate_mipmaps()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.05, 0.06, 0.07)
+	m.emission_enabled = true
+	m.emission = Color(0.78, 0.88, 1.0)
+	m.emission_energy_multiplier = 0.32
+	m.emission_texture = ImageTexture.create_from_image(img)
+	m.uv1_scale = Vector3(1.0, 1.1, 1.0)
+	m.roughness = 0.2
+	return m
+
+
+## Sawn timber (palace_timber.gdshader) for a Batch of boxes: bands 1 gives a scaffold board's galvanised ends
+func timber_mat(tint: Color, bands: float, grime: float, variety: float = 0.3) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://levels/palace/palace_timber.gdshader")
+	m.set_shader_parameter(&"wood_alb", load(PHT % ["rough_wood", "rough_wood", "diff"]))
+	m.set_shader_parameter(&"wood_nor", load(PHT % ["rough_wood", "rough_wood", "nor_gl"]))
+	m.set_shader_parameter(&"wood_rough", load(PHT % ["rough_wood", "rough_wood", "rough"]))
+	m.set_shader_parameter(&"noise_tex", noise)
+	m.set_shader_parameter(&"tint", tint)
+	m.set_shader_parameter(&"bands", bands)
+	m.set_shader_parameter(&"grime", grime)
+	m.set_shader_parameter(&"variety", variety)
+	m.set_shader_parameter(&"base_y", Y0)
+	return m
 
 
 # ---------------------------------------------------------------------------------------------- the lot and the hoarding
@@ -210,7 +300,9 @@ func _hoarding() -> void:
 	gate_r = _gate_leaf(hinge_n, -1.0)
 	for p: Vector3 in [hinge_s, hinge_n]:
 		b.box("plate", p.x - 0.12, p.x + 0.12, Y0, Y0 + 3.1, p.z - 0.12, p.z + 0.12)
-		b.box("amber", p.x - 0.1, p.x + 0.1, Y0 + 3.1, Y0 + 3.3, p.z - 0.1, p.z + 0.1, false)      # the warning lamps on the gate posts
+		b.box("cabin_dark", p.x - 0.11, p.x + 0.11, Y0 + 3.1, Y0 + 3.16, p.z - 0.11, p.z + 0.11, false)      # the warning beacons on the gate posts: a base, the amber lens, a cap
+		b.box("amber", p.x - 0.075, p.x + 0.075, Y0 + 3.16, Y0 + 3.36, p.z - 0.075, p.z + 0.075, false)
+		b.box("cabin_dark", p.x - 0.085, p.x + 0.085, Y0 + 3.36, Y0 + 3.4, p.z - 0.085, p.z + 0.085, false)
 	if not full:
 		gate_solid = world.add({"kind": "box", "cx": HOARD_X - 0.05, "cz": GATE_Z, "hx": 0.08, "hz": GATE_W * 0.5, "bottom": Y0, "top": Y0 + HOARD_H, "tag": "hoard"})
 
@@ -304,23 +396,30 @@ func _frame() -> void:
 		for d: Array in _decks(k):
 			var z := float(d[2]) + 1.7
 			while z < float(d[3]) - 0.5:
-				_steel.add(PalaceKit.span(Vector3(float(d[0]) + 0.2, y + 0.06, z), Vector3(float(d[1]) - 0.2, y + 0.06, z), 0.7, 0.7))
+				var jx0 := float(d[0]) + 0.2
+				if k == NF and full and z > PANEL[2] and z < PANEL[3]:      # (none under the breakaway bay: it goes clean)
+					jx0 = float(PANEL[1]) + 0.2
+				_steel.add(PalaceKit.span(Vector3(jx0, y + 0.06, z), Vector3(float(d[1]) - 0.2, y + 0.06, z), 0.7, 0.7))
 				z += 3.4
 	# the decks and slabs
 	for k in range(1, NF + 1):
 		for d: Array in _decks(k):
 			var tag: String = d[4]
 			var thick := 0.32 if tag == "slab" else 0.1
-			b.box(tag, d[0], d[1], ly(k) - thick, ly(k), d[2], d[3], full)
+			if k == NF and full:      # the top slab round its breakaway bay; the bay its own piece (set_panel)
+				_slab_round_panel(d, thick)
+			else:
+				b.box(tag, d[0], d[1], ly(k) - thick, ly(k), d[2], d[3], full)
 			if tag == "slab":      # its edge formwork: a plywood band round the poured edge
 				b.box("ply", d[0] - 0.03, d[1] + 0.03, ly(k) - thick - 0.05, ly(k) + 0.06, d[2] - 0.03, d[2], false)
 				b.box("ply", d[0] - 0.03, d[1] + 0.03, ly(k) - thick - 0.05, ly(k) + 0.06, d[3], d[3] + 0.03, false)
 	# the ground floor's slab
 	b.box("slab", TX[0] - 0.3, TX[5] + 0.3, Y0, Y0 + 0.2, TZ[0] - 0.3, TZ[5] + 0.3, full)
-	# floor 10: rebar mats over the bays still to be poured (a grid of bars on chairs over plywood formwork), on the north-east
-	var rx0 := 166.0
+	# floor 10: rebar mats over the bays still to be poured (a grid of bars on chairs over plywood formwork), on the north-east. (2026-11-20: it was x 166-178, z 211.2-218:
+	# the drop pod comes down at (166, 211) on its corner and its petals open over it, the bars through the pod's base, beside the head's crawl; now it is past the petals)
+	var rx0 := 171.6
 	var rx1 := 178.0
-	var rz0 := 211.2
+	var rz0 := 212.4
 	var rz1 := 218.0
 	var yr := ly(NF) + 0.06
 	var x2 := rx0 + 0.2
@@ -333,9 +432,40 @@ func _frame() -> void:
 		z3 += 0.3
 
 
+## The top slab in four pieces round PANEL, and PANEL its own node and collider (2026-11-20: the mech smashes down through it to floor 6, the fight going down the building)
+func _slab_round_panel(d: Array, thick: float) -> void:
+	var y1 := ly(NF)
+	var y0 := y1 - thick
+	b.box("slab", d[0], d[1], y0, y1, d[2], PANEL[2], true)
+	b.box("slab", d[0], d[1], y0, y1, PANEL[3], d[3], true)
+	b.box("slab", PANEL[1], d[1], y0, y1, PANEL[2], PANEL[3], true)
+	if float(PANEL[0]) > float(d[0]):
+		b.box("slab", d[0], PANEL[0], y0, y1, PANEL[2], PANEL[3], true)
+	panel = Node3D.new()
+	panel.name = "BreakawayBay"
+	root.add_child(panel)
+	var pb := UfBuild.new(world)
+	pb.base_y = Y0
+	pb.foot_shade = 0.75
+	pb.mats = b.mats
+	panel_solid = pb.box("slab", PANEL[0], PANEL[1], y0, y1, PANEL[2], PANEL[3], true)
+	pb.commit(panel, "_panel")
+
+
+## The breakaway bay whole (before the smash; a checkpoint from before it) or gone
+func set_panel(whole: bool) -> void:
+	if panel == null:
+		return
+	panel.visible = whole
+	if panel_solid != null:
+		panel_solid.set_off(not whole)
+
+
 ## Which beams are not in yet: high up, here and there (never on the walked lines, round the slabs or the climb)
 func _beam_missing(k: int, along_x: bool, line: int, seg: int) -> bool:
 	if k == 3 and along_x and line == 1 and seg == 3:      # floor 3's beam on z 190.8 between x 166 and 172: the swing over the gap
+		return true
+	if k == 7:      # floor 7 is not in at all (2026-11-20, the boss work): floor 6's slab is a double-height bay up to floor 8's steel, room for the 5.5 m mech that ends its fight there
 		return true
 	if k == 6 or k == NF or k <= 3:
 		return false
@@ -358,7 +488,7 @@ func _decks(k: int) -> Array:
 			return [[TX[4], X1, Z0, TZ[1], "metaldeck"], [X0, TX[1], TZ[3], Z1, "metaldeck"]]
 		6:
 			return [[X0, X1, Z0, Z1, "slab"]]
-		7, 9:
+		9:      # (floor 7 has no decks either: see _beam_missing)
 			return [[TX[1], TX[4], TZ[4], Z1, "metaldeck"]]
 		8:
 			return [[TX[1], TX[4], TZ[4], Z1, "metaldeck"], [TX[4], X1, Z0, TZ[1], "metaldeck"]]
@@ -795,62 +925,100 @@ func _hoist() -> void:
 
 # ---------------------------------------------------------------------------------------------- light
 
-## Festoon strings of bulbs along the floors' edges (the site's own light: cold blue-white, the city's), sagging between the columns
+## Festoon strings of bulbs along the floors' edges, sagging between the columns. In the city's view they are cold blue-white dots, the city's own light (FOINT CITY's palette);
+## on the site itself (2026-11-20 quality pass) they are what they are up close: warm tungsten bulbs in black rubber sockets every 0.75 m, against the floods' cold metal-halide.
+var bulb_spots: Array[Vector3] = []       # every few bulbs: where the level hangs a little warm light (palace_dress.gd)
+var _socket: PalaceKit.Batch = null
+
+
 func _bulbs() -> void:
+	if full:
+		_bulb = PalaceKit.Batch.new(PalaceKit.ball_mesh(1.0), PalaceKit.glow(Color(1.0, 0.6, 0.26), 3.2), false)
+		_socket = PalaceKit.Batch.new(PalaceKit.tube_mesh(6), PalaceKit.plain(Color(0.02, 0.02, 0.022), 0.5), false)
 	for k in range(1, NF + 1):
 		var y := ly(k) + (2.4 if k == NF else 2.6)
 		var runs := [[Vector3(TX[0], y, TZ[0]), Vector3(TX[5], y, TZ[0])], [Vector3(TX[0], y, TZ[5]), Vector3(TX[5], y, TZ[5])], [Vector3(TX[0], y, TZ[0]), Vector3(TX[0], y, TZ[5])], [Vector3(TX[5], y, TZ[0]), Vector3(TX[5], y, TZ[5])]]
 		for r: Array in runs:
 			if (k % 2 == 1) and rng.randf() < 0.35:      # (some floors' strings are not up on every side)
 				continue
-			var a: Vector3 = r[0]
-			var c: Vector3 = r[1]
-			var L := a.distance_to(c)
-			var spans := int(L / 6.0)
-			for s in spans:
-				var p0 := a.lerp(c, float(s) / spans)
-				var p1 := a.lerp(c, float(s + 1) / spans)
-				var prev := p0
-				for i in range(1, 9):
-					var u := i / 8.0
-					var p := p0.lerp(p1, u) + Vector3(0, -0.45 * 4.0 * u * (1.0 - u), 0)
-					_cable.add(PalaceKit.span(prev, p, 0.008, 0.008))
-					prev = p
-					if i % 2 == 0 and i < 8:
-						_bulb.add(Transform3D(Basis(), p + Vector3(0, -0.06, 0)))
+			festoon(r[0], r[1])
 
 
-## Floodlight towers on the lot: a lamp head on a lattice mast; in the level they are real lights
+## One festoon run from a to c, sagging between ties about every span_len: its cable, and its bulbs (in the city's view a dot every 1.5 m; on the site a bulb in its socket every 0.75 m)
+func festoon(a: Vector3, c: Vector3, span_len: float = 6.0, sag: float = 0.45) -> void:
+	var L := a.distance_to(c)
+	var spans := maxi(1, int(L / span_len))
+	var per := 2 * maxi(2, int(round(L / spans / (0.75 if full else 1.5))))      # cable segments per span; a bulb on every other point
+	for s in spans:
+		var p0 := a.lerp(c, float(s) / spans)
+		var p1 := a.lerp(c, float(s + 1) / spans)
+		var prev := p0
+		for i in range(1, per + 1):
+			var u := float(i) / per
+			var p := p0.lerp(p1, u) + Vector3(0, -sag * 4.0 * u * (1.0 - u), 0)
+			_cable.add(PalaceKit.span(prev, p, 0.008, 0.008))
+			prev = p
+			if i % 2 == 0 and i < per:
+				if full:
+					_socket.add(PalaceKit.span(p + Vector3(0, -0.075, 0), p + Vector3(0, 0.005, 0), 0.022, 0.022))
+					_bulb.add(Transform3D(Basis().scaled(Vector3(0.042, 0.055, 0.042)), p + Vector3(0, -0.12, 0)))
+					if i == per / 2 and s % 2 == 0:
+						bulb_spots.append(p)
+				else:
+					_bulb.add(Transform3D(Basis(), p + Vector3(0, -0.06, 0)))
+
+
+## Floodlight towers on the lot: two lamp heads on a crossbar on a lattice mast; in the level they are real lights.
+## (2026-11-20 quality pass: the heads were glowing slabs; now a dark housing with its lens lit on the front, on a yoke. The south-west tower stood in the skip and the north-west one
+## in the office cabins: moved to the corner and behind the cabins.)
+var lenses: Array[Array] = []        # [lens centre, facing, colour]: the level's glare and beams (palace_dress.gd)
+
+
 func _floods() -> void:
-	var spots := [[Vector3(136.0, Y0, 180.0), Vector3(150.0, Y0, 200.0)], [Vector3(136.0, Y0, 222.0), Vector3(148.0, Y0 + 4.0, 205.0)], [Vector3(189.0, Y0, 222.0), Vector3(176.0, ly(6), 205.0)]]
-	for s: Array in spots:
+	heads = PalaceKit.Merge.new()
+	heads.mat("housing", PalaceKit.plain(Color(0.09, 0.09, 0.1), 0.45, 0.6))
+	heads.mat("lens", PalaceKit.glow(Color(0.9, 0.95, 1.0), 10.0))
+	heads.shadows = false
+	var spots := [[Vector3(133.4, Y0, 182.6), Vector3(146.0, Y0 + 3.0, 199.0)], [Vector3(137.0, Y0, 225.0), Vector3(148.0, Y0 + 4.0, 205.0)], [Vector3(189.0, Y0, 222.0), Vector3(176.0, ly(6), 205.0)]]
+	for i in spots.size():
+		var s: Array = spots[i]
 		var p: Vector3 = s[0]
 		var aim: Vector3 = s[1]
 		var top := p + Vector3(0, 9.0, 0)
 		_mast(p, 0.25, Y0, top.y, 1.5, _crane, 0.05, 0.025)
-		var head := MeshInstance3D.new()
-		var hm := BoxMesh.new()
-		hm.size = Vector3(1.4, 0.8, 0.25)
-		head.mesh = hm
-		head.material_override = b.mats["flood"]
-		root.add_child(head)
-		head.position = top + Vector3(0, 0.4, 0)
-		head.look_at(aim, Vector3.UP)
+		var fwd := Vector3(aim.x - top.x, 0.0, aim.z - top.z).normalized()
+		var side := fwd.cross(Vector3.UP).normalized()
+		_crane.add(PalaceKit.span(top - side * 0.85, top + side * 0.85, 0.05, 0.05))      # the crossbar
+		for sx: float in [-0.5, 0.5]:
+			var hp := top + side * sx + Vector3(0, 0.38, 0)
+			lamp_head(hp, aim + side * sx * 3.0, 1.0)
 		if full:
 			var l := SpotLight3D.new()
-			l.light_color = Color(0.88, 0.94, 1.0)
-			l.light_energy = 6.0
+			l.light_color = Color(0.86, 0.93, 1.0)
+			l.light_energy = 16.0 if i == 0 else 12.0      # (was 6-7: too weak to reach the scaffold 20 m off)
 			l.spot_range = 46.0
 			l.spot_angle = 38.0
 			l.spot_attenuation = 1.1
-			l.shadow_enabled = false
+			l.shadow_enabled = false           # (tried on the yard's: it shows nothing from where you stand and cost 1.4 ms; the shadowed lamps are floor 6's and the top's, palace_dress.gd)
 			l.distance_fade_enabled = true
 			l.distance_fade_begin = 120.0
 			l.distance_fade_length = 30.0
 			root.add_child(l)
-			l.position = top + Vector3(0, 0.3, 0)
+			l.position = top + Vector3(0, 0.45, 0)
 			l.look_at(aim, Vector3.UP)
 			floods.append(l)
+
+
+## A flood's head at p aimed at `aim`: a dark housing on a yoke with its lens lit on the front (into `heads`); the lens goes on the list for the level's glare and beams. size 1 = a 0.6 m head.
+func lamp_head(p: Vector3, aim: Vector3, size: float, col: Color = Color(0.86, 0.93, 1.0)) -> void:
+	var bs := Basis.looking_at((aim - p).normalized(), Vector3.UP)      # (-Z toward the aim)
+	var xf := Transform3D(bs, p)
+	heads.add("housing", PalaceKit.box_mesh(), xf * Transform3D(Basis().scaled(Vector3(0.62, 0.46, 0.22) * size), Vector3.ZERO))
+	heads.add("housing", PalaceKit.box_mesh(), xf * Transform3D(Basis().scaled(Vector3(0.5, 0.36, 0.06) * size), Vector3(0, 0, 0.13 * size)))      # its back, the ballast
+	heads.add("lens", PalaceKit.box_mesh(), xf * Transform3D(Basis().scaled(Vector3(0.54, 0.38, 0.02) * size), Vector3(0, 0, -0.11 * size)))
+	for sx: float in [-0.34, 0.34]:      # the yoke's arms
+		heads.add("housing", PalaceKit.box_mesh(), xf * Transform3D(Basis().scaled(Vector3(0.03, 0.08, 0.08) * size), Vector3(sx * size, 0, 0)))
+	lenses.append([xf * Vector3(0, 0, -0.13 * size), -bs.z, col, size])
 
 
 # ---------------------------------------------------------------------------------------------- the yard and the floors' clutter (the level only)
@@ -866,19 +1034,24 @@ func _props() -> void:
 	# the gate hut by the gate, the foreman's
 	b.box("cabin", 133.0, 136.0, Y0, Y0 + 2.6, 204.6, 207.0)
 	b.box("window", 135.98, 136.02, Y0 + 1.2, Y0 + 2.0, 205.2, 206.4, false)
-	# a skip, pallets of bricks, cement bags, rebar bundles, toilets
-	b.box("skip", 134.0, 139.6, Y0, Y0 + 1.6, 178.6, 181.4)
+	# a skip, pallets of bricks, cement bags, rebar bundles, toilets (the skip, the toilets, floor 6's cement bags and the fire drum are only colliders here: palace_dress.gd draws them)
+	_solid("skip", 134.0, 139.6, Y0, Y0 + 1.6, 178.6, 181.4)
 	for q: Vector3 in [Vector3(139.0, Y0, 190.0), Vector3(141.2, Y0, 190.0), Vector3(139.0, Y0, 210.6)]:
 		_brick_pallet(q)
-	for q: Vector3 in [Vector3(152.0, ly(6), 194.0), Vector3(170.0, ly(6), 214.0), Vector3(150.4, ly(6), 208.0), Vector3(175.2, ly(6), 199.0), Vector3(156.0, ly(NF), 188.0), Vector3(171.0, ly(NF), 190.0), Vector3(152.0, ly(NF), 213.0)]:
+	# (floor 6's third pallet was at (150.4, 208): under the top slab's breakaway bay, where the mech comes down through it; now by the north edge)
+	for q: Vector3 in [Vector3(152.0, ly(6), 194.0), Vector3(170.0, ly(6), 214.0), Vector3(156.6, ly(6), 215.6), Vector3(175.2, ly(6), 199.0), Vector3(156.0, ly(NF), 188.0), Vector3(171.0, ly(NF), 190.0), Vector3(152.0, ly(NF), 213.0)]:
 		_brick_pallet(q)
 	for q: Vector3 in [Vector3(162.0, ly(6), 188.5), Vector3(150.0, ly(6), 199.5), Vector3(174.0, ly(6), 208.0), Vector3(162.0, ly(NF), 214.0), Vector3(150.0, ly(NF), 198.0)]:
 		_rebar_bundle(q)
-	b.box("toilet", 175.8, 177.2, ly(6), ly(6) + 2.3, 214.8, 216.2)
-	b.box("toilet", 133.4, 134.8, Y0, Y0 + 2.3, 223.0, 224.4)
-	b.box("bag", 168.0, 170.0, ly(6), ly(6) + 0.75, 186.0, 187.4)
+	_solid("toilet", 175.8, 177.2, ly(6), ly(6) + 2.3, 214.8, 216.2)
+	_solid("toilet", 133.4, 134.8, Y0, Y0 + 2.3, 223.0, 224.4)
+	_solid("bag", 168.0, 170.0, ly(6), ly(6) + 0.75, 186.0, 187.4)
 	b.box("bag", 155.0, 157.0, ly(NF), ly(NF) + 0.75, 207.6, 209.0)
-	b.box("rubber", 137.18, 137.82, Y0, Y0 + 0.9, 195.68, 196.32)      # a drum (the level lights a fire in it)
+	_solid("rubber", 137.18, 137.82, Y0, Y0 + 0.9, 195.68, 196.32)      # a drum (the level lights a fire in it)
+
+
+func _solid(tag: String, x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> void:
+	world.add({"kind": "box", "cx": (x0 + x1) * 0.5, "cz": (z0 + z1) * 0.5, "hx": (x1 - x0) * 0.5, "hz": (z1 - z0) * 0.5, "bottom": y0, "top": y1, "tag": tag})
 
 
 func _brick_pallet(q: Vector3) -> void:

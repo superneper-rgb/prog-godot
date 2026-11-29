@@ -17,6 +17,7 @@ const LIST: Array = [
 	["boss-intro", "Prog walks up to the Boss’s desk in the B-9 office for the first time (hub, recorded voices)"],
 	["office-shutup", "B-9 office: Prog and the Boss scream at each other about a failed mission, Tommy (behind Prog) shouts them both down with the Omni-Man voice (hub, recorded voices, X skips)"],
 	["boss-intro-alt", "Alt ending of the boss intro (cutscene list only): after \"clean the air filter\" Prog shoots the Boss in the face, then the Cherub and Shit-chan, and walks out. No story flags"],
+	["gunshop", "Gunshop: the Pale Punk clerk teaches Tommy how to load and aim an SMG, spirals into begging Tommy to shoot him, and Tommy obliges (hub gunshop, CRT TV audio, X skips)"],
 ]
 
 
@@ -156,6 +157,23 @@ static func play(name_: String) -> String:
 			if _busy():
 				return "A cutscene is already playing."
 			os.play()
+		"gunshop":
+			await _in_level("hub", false)
+			var gs: Variant = Game.level.get(&"gunshop_cs")
+			if gs == null:
+				return "This cutscene only exists in the hub (the gunshop)."
+			if _busy():
+				return "A cutscene is already playing."
+			var p := Game.player
+			p.x = 14.0
+			p.y = 0.0
+			p.z = 10.5
+			p.vx = 0.0
+			p.vz = 0.0
+			p.vy = 0.0
+			p.yaw = PI / 2.0
+			Game.rig.snap_to(p)
+			gs.play(true)
 		_:
 			return "no cutscene \"" + name_ + "\" (\"cutscene list\" shows the names)"
 	return ""

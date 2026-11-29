@@ -77,6 +77,7 @@ var rng := CityPlan.Rng.new(31337)
 var folk: Array[Person] = []
 var loops: Array[Loop] = []
 var batches: Dictionary = {}
+var car_poses: Dictionary = {}     # species id -> CarPose: the species that drive the city's cars are baked with their seat and getting out in (levels/hub/city_drivers.gd uses them)
 var targets: Array[Target] = []
 var by_tid: Dictionary = {}
 var aliens: CityAliens = null
@@ -306,7 +307,13 @@ func _init(level: ExportedLevel, p: CityPlan, tr: CityTraffic, J: Dictionary, f:
 		b.mm.use_colors = true
 		b.mm.use_custom_data = true
 		if String(nm).begins_with("new:"):
-			b.skin = FolkSkin.make(String(nm).substr(4), group)
+			var sid := String(nm).substr(4)
+			if CarPose.can_drive(sid):
+				var cp := CarPose.new(sid)
+				car_poses[sid] = cp
+				b.skin = FolkSkin.make(sid, group, Callable(), 0.0, 0, cp.sample, CarPose.ROWS)
+			else:
+				b.skin = FolkSkin.make(sid, group)
 			b.mm.mesh = b.skin.mesh
 		else:
 			b.mm.mesh = f.species_mesh(String(nm))

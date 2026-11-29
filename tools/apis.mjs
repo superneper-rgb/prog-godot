@@ -10,9 +10,12 @@
 //                                                                voices include Charon, Kore, Puck, Fenrir, Orus, Zephyr, Leda, Aoede, Enceladus, Algenib, Gacrux, Schedar
 //                                                                --speakers "Sambo=Fenrir,Prog=Algenib": a two-speaker take; the text is "Sambo: ...", "Prog: ..." lines (the free tier allows 3 requests a minute,
 //                                                                so a whole scene as one take, cut into lines afterwards, beats one request per line)
+//   node tools/apis.mjs fish search "radio" [--n 20]    (voice library: ids for --voice)
 //   node tools/apis.mjs fish tts "text" --out file.mp3 [--voice <reference_id>] [--speed 1.0]    (the previous voice API; speech only)
 //   node tools/apis.mjs eleven tts "text" --out file.mp3 [--voice <id>]                          (replaced by Fish; kept for old lines)
-//   node tools/apis.mjs js polyfork search barrel                anything after `js` goes to the three.js game's devtools/assets.mjs
+//   node tools/apis.mjs eleven credit                            how much of the month's ElevenLabs credit is used
+//   node tools/apis.mjs eleven sfx "what it sounds like" --out file.mp3 [--seconds 4] [--loop] [--influence 0.45]    a generated sound effect (decode to .wav to ship)
+//   node tools/apis.mjs js polyfork search barrel               anything after `js` goes to the three.js game's devtools/assets.mjs
 //                                                                (polyfork, simready, scenario, archive, modify); it writes to ITS assets/third-party
 // Keys come from the environment, else the progectalp2 .env.local (never copied into this repo, never printed).
 // Rules: ask the user before downloading; CC-BY needs credit in the game; skip NC / ND licences; new characters, enemies and weapons are proposed first (CLAUDE.md).
@@ -173,6 +176,13 @@ async function main() {
     fs.writeFileSync(out, Buffer.concat([head, pcm]));
     return console.log('wrote', out, `(${(pcm.length / rate / 2).toFixed(1)} s, ${model}, ${flag('speakers') ? 'speakers ' + flag('speakers') : 'voice ' + flag('voice', 'Charon')})`);
   }
+  if (api === 'fish' && verb === 'search') {
+    // The public voice library by title / tag: id (pass as --voice), title, likes, tags.
+    const q = encodeURIComponent(pos[0] || '');
+    const r = await json(`https://api.fish.audio/model?title=${q}&page_size=${flag('n', 20)}&sort_by=score`, { Authorization: `Bearer ${key('FISH_API_KEY')}` });
+    for (const m of r.items || []) console.log(m._id, '|', m.title, '|', m.like_count, 'likes |', (m.tags || []).join(', '), '|', (m.description || '').replace(/\s+/g, ' ').slice(0, 90));
+    return;
+  }
   if (api === 'fish' && verb === 'tts') {
     // Same call as the JS game's build-*-voice scripts: model s2.1-pro-free, default voice "ogre" (deep, raspy, slow).
     return tts('https://api.fish.audio/v1/tts', { Authorization: `Bearer ${key('FISH_API_KEY')}`, model: 's2.1-pro-free' },
@@ -181,6 +191,24 @@ async function main() {
   if (api === 'eleven' && verb === 'tts') {
     const voice = flag('voice') || die('--voice <id>');
     return tts(`https://api.elevenlabs.io/v1/text-to-speech/${voice}`, { 'xi-api-key': key('ELEVENLABS_API_KEY') }, { text: pos[0] || die('give the text'), model_id: 'eleven_multilingual_v2' });
+  }
+  if (api === 'eleven' && verb === 'credit') {
+    const s = await json('https://api.elevenlabs.io/v1/user/subscription', { 'xi-api-key': key('ELEVENLABS_API_KEY') });
+    return console.log(`${s.tier}: ${s.character_count} of ${s.character_limit} credits used, resets ${new Date((s.next_character_count_reset_unix || 0) * 1000).toISOString().slice(0, 10)}`);
+  }
+  if (api === 'eleven' && verb === 'sfx') {
+    // Sound effects from a text description (an engine loop, an impact, a whoosh). Writes the MP3 it is given; decode it to .wav before shipping
+    // (tools/underfoint_audio/decode.mjs, or PyAV). --loop asks for a seamless loop.
+    const out = flag('out') || die('--out file.mp3');
+    const body = { text: pos[0] || die('describe the sound'), prompt_influence: +flag('influence', 0.45), model_id: 'eleven_text_to_sound_v2' };
+    if (flag('seconds')) body.duration_seconds = +flag('seconds');
+    if (rest.includes('--loop')) body.loop = true;
+    const r = await fetch('https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'xi-api-key': key('ELEVENLABS_API_KEY') }, body: JSON.stringify(body) });
+    if (!r.ok) die(`${r.status} ${await r.text()}`);
+    fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+    fs.writeFileSync(out, Buffer.from(await r.arrayBuffer()));
+    return console.log('wrote', out);
   }
   if (api === 'js') {
     const r = spawnSync('node', [path.join(JS_ROOT, 'devtools/assets.mjs'), verb, ...rest], { stdio: 'inherit', cwd: JS_ROOT });

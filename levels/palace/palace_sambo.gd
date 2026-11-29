@@ -26,8 +26,15 @@ var _voice: Sfx.SpatialVoice = null
 var _said := {}                 # line id -> times said (so the climb's lines go round)
 var _shot_t := 5.0
 var _nag_t := 0.0
+var _last_said: Array[String] = []
 var _t := 0.0
 var _rng := RandomNumberGenerator.new()
+
+## What he says on the climb, by occasion: his climb lines only. (User, 2026-11-20: the street lines are the street's. An earlier pass had him running his city patter and his
+## insults on the climb as well, every 13-20 s: "I didn't want him spamming his street lines during the mission"; the variety asked for was on the street, levels/hub/hub_sambo.gd.)
+const NAG := ["s_climb_12", "s_climb_07", "s_climb_09", "s_climb_04"]      # at you, when you lag behind
+const HIT := ["s_climb_03", "s_climb_10", "s_climb_09"]      # a nail past him
+const KILL := ["s_climb_06", "s_climb_08"]      # one of them goes down
 
 
 func _init() -> void:
@@ -55,8 +62,9 @@ func go(route: Array) -> void:
 	_next_leg()
 
 
+## His route has run out (or he has none: a checkpoint put him where he stands)
 func done() -> bool:
-	return leg >= legs.size()
+	return leg >= legs.size() or legs.is_empty()
 
 
 func _next_leg() -> void:
@@ -111,11 +119,12 @@ func tick(dt: float, P: Player) -> void:
 		body.speed = 0.0
 		if _nag_t <= 0.0:
 			_nag_t = _rng.randf_range(9.0, 14.0)
-			if to_p.length() > 6.0:
-				say_one(["s_climb_12", "s_climb_07", "s_climb_09"])
-		var L: Dictionary = legs[leg]
-		if to_p.length() < float(L.get("wait", 4.0)) and absf(P.y - pos.y) < 3.0:
-			_next_leg()
+			if to_p.length() > 6.0 and not talking():
+				say_one(NAG)
+		if leg >= 0 and leg < legs.size():      # (a checkpoint load can leave him waiting with no leg yet: legs[-1] errored every frame)
+			var L: Dictionary = legs[leg]
+			if (to_p.length() < float(L.get("wait", 4.0)) and absf(P.y - pos.y) < 3.0) or P.y > pos.y + 3.5:      # (or you have gone on up past him: he follows)
+				_next_leg()
 	_apply()
 	body.update(dt)
 
@@ -134,7 +143,9 @@ func _arrive(L: Dictionary, _P: Player) -> void:
 
 ## Say a line (assets/sfx/sambo/<id>.wav) from where he is, with its subtitle; his lid flaps while it plays. A line of Prog's (p_*) comes from Prog, under his name.
 func say(id: String, gain: float = 1.4) -> float:
-	var st := SamboLines.clip(id)
+	var base := id
+	id = SamboLines.as_played(id)      # (played as Tommy: Sambo's own version for him, and Prog's lines left out; npcs/sambo/sambo_lines.gd)
+	var st := SamboLines.clip(id) if id != "" and id != "..." else null
 	if st == null:
 		return 0.0
 	var prog := SamboLines.who(id) == "PROG"
@@ -150,23 +161,33 @@ func say(id: String, gain: float = 1.4) -> float:
 		return dur
 	_voice = v
 	body.talking = true
-	_said[id] = int(_said.get(id, 0)) + 1
+	_said[base] = int(_said.get(base, 0)) + 1
 	get_tree().create_timer(dur, false).timeout.connect(func() -> void:
 		if is_instance_valid(body):
 			body.talking = false)
 	return dur
 
 
-## One of these, the least said first
+## One of these: at random among the least said, never one of the last four he said
 func say_one(ids: Array) -> float:
-	var best := ""
 	var n := 1 << 20
+	var pick: Array[String] = []
 	for id: String in ids:
+		if _last_said.has(id) and ids.size() > _last_said.size():
+			continue
 		var k := int(_said.get(id, 0))
 		if k < n:
 			n = k
-			best = id
-	return say(best) if best != "" else 0.0
+			pick.clear()
+		if k == n:
+			pick.append(id)
+	if pick.is_empty():
+		return 0.0
+	var id := pick[_rng.randi() % pick.size()]
+	_last_said.append(id)
+	if _last_said.size() > 4:
+		_last_said.remove_at(0)
+	return say(id)
 
 
 func talking() -> bool:
@@ -222,4 +243,4 @@ func _hit(kind: String) -> void:
 	if kind == "brick" and int(_said.get("s_climb_05", 0)) < 2:
 		say("s_climb_05")
 	elif _rng.randf() < 0.5:
-		say_one(["s_climb_03", "s_climb_10", "s_climb_09"])
+		say_one(HIT)

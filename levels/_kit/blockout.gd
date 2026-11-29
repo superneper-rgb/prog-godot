@@ -315,7 +315,8 @@ func complete_objective() -> void:
 		Game.sfx.menu_sound("pauseConfirm")
 		return
 	if int(state.stage) + 1 < stages.size():
-		toast(String(st["name"]).to_upper() + " CLEARED")
+		if not st.get("quiet", false):      # (a stage that is a story beat, not a stretch you clear, says nothing: the swamp's)
+			toast(String(st["name"]).to_upper() + " CLEARED")
 		enter_stage(int(state.stage) + 1, 0, {"keep_flags": true})
 		return
 	state.finished = true

@@ -10,6 +10,8 @@ const LEVELS := {
 	"club": "res://levels/club/club_level.gd",
 	"apartment": "res://levels/apartment/apartment_level.gd",
 	"warehouse": "res://levels/warehouse/warehouse_level.gd",
+	"foint-warehouse": "res://levels/foint_warehouse/fw_level.gd",
+	"fwh": "res://levels/fwh/fwh_level.gd",
 	"kame-lab": "res://levels/kame_lab/kame_lab_level.gd",
 	"omnisphere": "res://levels/omnisphere/omnisphere_level.gd",
 	"visiting-hours": "res://levels/visiting_hours/visiting_hours_level.gd",
@@ -24,7 +26,12 @@ const LEVELS := {
 	"jungle-test": "res://levels/jungle_test/jungle_test_level.gd",
 	"underfoint": "res://levels/underfoint/underfoint_level.gd",
 	"palace": "res://levels/palace/palace_level.gd",
+	"goint-city": "res://levels/goint_city/goint_city_level.gd",
+	"schleed-range": "res://levels/schleed_range/sr_level.gd",
+	"little-table": "res://levels/little_table/lt_level.gd",
+	"swamp": "res://levels/swamp/swamp_level.gd",
 }
+const FightWarm := preload("res://fx/fight_warm.gd")
 const DEFAULT_LEVEL := "hub"      # JS START_LEVEL: a new game, CONTINUE with nowhere saved and the menu's world behind it all start on the hub street (the arena is the movement test ground: --level=arena)
 
 var level: Level = null
@@ -39,6 +46,13 @@ var paused := false
 var overlay: Node = null      # a full-screen minigame that holds the world still (JS: the overlay plus setTimeScale)
 var time_scale := 1.0
 var _entering := false              # a level is being swapped in (enter_level)
+var load_timing: Dictionary = {}    # ms per step of the last enter_level (peek: Game.load_timing), to see where a slow level change goes
+var _lt_us := 0
+## Levels whose exported scene stays loaded for the session once it has been (2026-11-22, load times): the hub is where every mission starts and ends, and its
+## scene.glb (185 textures) cost 5-7 s on every return. Kept, its meshes and textures stay in memory, and a return to it skips all of that.
+const RESIDENT_SCENES: Array[String] = ["hub"]
+var _resident: Dictionary = {}      # scene path -> the loaded PackedScene, held
+var scene_pending := ""             # the scene prefetch_level is loading ("" = none): Sfx holds its own background loading off the worker threads meanwhile
 var started := true                # false while the main menu / intro owns the frame
 
 # Shared systems, filled in as they are ported. Untyped until every class exists; null-checked in the frame.
@@ -57,6 +71,8 @@ var fx = null           # fx/fx.gd                  tracers, sparks, explosions,
 var sfx = null          # audio/sfx.gd              all sound (JS Sfx)
 var hud = null          # ui/hud.gd                 health, ammo, crosshair, toasts (JS Hud)
 var wheel = null        # ui/wheel.gd               weapon wheel (JS Wheel)
+const WHEEL_HOLD := 0.2     # seconds Y / Q is held before the wheel opens; let go sooner and it is a tap (swap to the last weapon)
+var _quick_t := -1.0        # seconds since Y / Q went down while it may still become a tap or a hold (-1 = not pending)
 var view: View = null   # core/view.gd              camera FOV / shake, sun, fog, sky, render look (JS View + post-fx)
 var vehicles = null     # vehicles/vehicles.gd      drivable vehicles (JS vehicles.js)
 var menus: Array = []   # open-able terminals / shops (JS MENUS)
@@ -176,29 +192,74 @@ func use_save_record() -> void:
 		power_store.load_save()
 
 
+## The exported scene a level builds from ("" if it has none): what prefetch_level loads ahead.
+static func level_scene_path(id: String) -> String:
+	var p := ExportedLevel.DIR + id + "/scene.glb"
+	return p if ResourceLoader.exists(p) else ""
+
+
+## Start loading a level's scene.glb on worker threads, every core at once (its textures load side by side; one load() takes them one after another). A door calls it
+## as its fade starts, so the fade and the loading card overlap the load; enter_level calls it too and waits for it. Calling it again does nothing.
+func prefetch_level(id: String) -> void:
+	var p := level_scene_path(id)
+	if p == "" or ResourceLoader.has_cached(p) or ResourceLoader.load_threaded_get_status(p) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		return
+	scene_pending = p
+	ResourceLoader.load_threaded_request(p, "", true)
+
+
+## Wait (frames keep running: the loading card stays up and the window answers) until the prefetch is done. Returns the scene, held until the level has built from it.
+func _await_scene(id: String) -> Resource:
+	var p := level_scene_path(id)
+	if p == "":
+		return null
+	prefetch_level(id)
+	var st := ResourceLoader.load_threaded_get_status(p)
+	while st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await get_tree().process_frame
+		st = ResourceLoader.load_threaded_get_status(p)
+	var r: Resource = ResourceLoader.load_threaded_get(p) if st == ResourceLoader.THREAD_LOAD_LOADED else null      # (also ends the request)
+	scene_pending = ""
+	if r != null and RESIDENT_SCENES.has(id):
+		_resident[p] = r
+	return r
+
+
 ## Swap the current level for another. spawn_at names a spot the level knows ("" = its default).
 func enter_level(id: String, spawn_at: String = "") -> void:
-	if power != null:
-		power.on_level_change()
-	_entering = true        # the frame holds until the new world can answer queries: nothing runs against a World that was just disposed
-	leave_level()
 	if not LEVELS.has(id):
 		push_error("no level '%s'" % id)
 		id = DEFAULT_LEVEL
+	load_timing = {}
+	_lt_us = Time.get_ticks_usec()
+	_entering = true        # the frame holds until the new world can answer queries: nothing runs against a World that was just disposed
+	# the new scene loads on worker threads while the old level still stands (behind the black of the fade, the game held): nothing reads a level that is gone
+	var _scene := await _await_scene(id)
+	_lt("scene_load")
+	if power != null:
+		power.on_level_change()
+	leave_level()
+	_lt("leave")
 	var scr: GDScript = load(LEVELS[id])
 	level = scr.new()
 	level.name = "Level_" + id
 	level.id = id
 	root3d.add_child(level)
+	_lt("script")
 	world = World.new(root3d.get_world_3d().space)
 	level.world = world
 	view.reset_render_state()       # the look of a fresh View: every level starts from it (JS BASE_LOOK.restore)
 	level.build()
+	_scene = null       # (the level's nodes hold what they use; a resident scene stays in _resident)
+	_lt("build")
 	view.level_built(level)         # its grade, glow and mist (core/looks.gd; a level's own `look` wins)
+	_lt("look")
 	ForgeLayer.attach(level)        # what the editor placed here (assets/levels/<id>/edits.json): part of the level, built with it
+	_lt("forge")
 	# colliders join the physics broadphase on the next physics step
 	await get_tree().physics_frame
 	await get_tree().physics_frame
+	_lt("physics_wait")
 	if spawn_at != "":
 		level.apply_spawn(spawn_at)
 	if player == null:
@@ -229,7 +290,9 @@ func enter_level(id: String, spawn_at: String = "") -> void:
 		rig.world = world
 		combat.reset_for_level(world)
 	enemy_views.setup(enemies)
+	_lt("shared")
 	combat.apply_loadout(id, level)
+	_lt("loadout")
 	if fx != null:
 		enemy_views.link(fx)
 		fx.setup(combat)
@@ -241,12 +304,26 @@ func enter_level(id: String, spawn_at: String = "") -> void:
 		sync_armor()
 	rig.snap_to(player)
 	cur_spawn_at = spawn_at
+	_lt("player")
 	doors.enter_level(level)
 	level.on_enter()
+	_lt("on_enter")
+	await sfx.fight_ready()      # what a first fight plays and draws, ready before play: each of them made in play cost a 50-150 ms frame (2026-11-24)
+	_lt("sounds")
+	await FightWarm.run()
+	_lt("fight_warm")
 	_entering = false
 	if started:
 		level.start_music()
 		save_game(true)      # autosave on arrival (through a door): this level is where CONTINUE goes
+	_lt("music_save")
+
+
+## enter_level's stopwatch: the ms since the last mark, under this step's name
+func _lt(step: String) -> void:
+	var now := Time.get_ticks_usec()
+	load_timing[step] = (now - _lt_us) / 1000.0
+	_lt_us = now
 
 
 ## Make `id` the playable character (JS spawnCharacter). Always from a fresh instance of the model: a new Animator takes the skeleton's pose as its rest.
@@ -455,6 +532,10 @@ func _kind_script(kind: String) -> GDScript:
 			return MarrowWarden
 		"dervish":
 			return BriarDervish
+		"whirligig":
+			return Whirligig
+		"snapstilt":
+			return Snapstilt
 		"taken":
 			return Taken
 		"tethered":
@@ -481,6 +562,8 @@ func _kind_script(kind: String) -> GDScript:
 			return NightAssassin
 		"worm":
 			return Phoniworm
+		"worker_jack", "worker_punch", "worker_bumper":      # FOINT WAREHOUSE's worker robots: one class, the kind picks the body (enemies/worker_bot.gd)
+			return WorkerBot
 	return null
 
 
@@ -604,6 +687,7 @@ func _city_sound(real_dt: float) -> void:
 	var in_shop := in_hub and p.x > 8.0 and p.x < 21.0 and p.z > 4.0 and p.z < 18.0 and p.y < 4.1
 	var in_apt := in_hub and p.x < -7.6 and p.x > -18.2 and p.z > 6.0 and p.z < 23.9 and p.y > 3.4 and p.y < 6.6
 	city_ambience.storm = level.storm
+	city_ambience.hush = level.hush
 	city_ambience.update(real_dt, on_street and started and not paused, menu_open() or wheel.is_open, in_shop or in_apt, in_shop, U.hyp(p.x + 7.0, p.z + 36.6) if in_hub else INF)
 	# the gunshop CRT keeps running (and glitching) on the real clock; its video holds while the game is frozen
 	var tv: Variant = level.get(&"shop_tv")
@@ -660,8 +744,22 @@ func _process(delta: float) -> void:
 	var lv_cine: Variant = level.get(&"cine")
 	var cine: bool = lv_cine != null and lv_cine.on                  # a level cutscene that runs in the live world: the level moves the player, the rig gets no input
 	var play_cine: bool = cine and lv_cine.get(&"play") == true      # a playable one (OMNISPHERE's freefall): the level still moves the body and the camera, but the weapons answer the player
-	if not arena_blocked and not wheel.is_open and not menu_open() and (not cine or play_cine) and Inp.btn(&"quick").pressed and not player.punching:
-		wheel.open(combat)
+	# Y / Q: a tap (let go within WHEEL_HOLD) swaps to the last weapon, a hold opens the wheel (user, 2026-11-22). The wheel opens on the hold, not the press, so a tap never flashes the terminal.
+	var quick_ok: bool = not arena_blocked and not wheel.is_open and not menu_open() and (not cine or play_cine)
+	if quick_ok and Inp.btn(&"quick").pressed and not player.punching:
+		_quick_t = 0.0
+	if _quick_t >= 0.0:
+		if not quick_ok or player.punching:
+			_quick_t = -1.0
+		elif not Inp.btn(&"quick").held:
+			_quick_t = -1.0
+			if not player.dead:
+				combat.swap_last()
+		else:
+			_quick_t += real_dt
+			if _quick_t >= WHEEL_HOLD:
+				_quick_t = -1.0
+				wheel.open(combat)
 	if wheel.is_open:
 		sdt = 0.0
 		wheel.update(dt, combat)

@@ -14,7 +14,7 @@ extends Robot
 ##   WILT       dying, it shrinks and wilts while its seed pods pop one by one, and the bulb drops off (briar_dervish_view.gd).
 ## `mv` is the move, `mt` its clock. `spin_a` / `spin_v`, `twist`, `drop_h`, `coil` and `dizzy` are what the view poses from; gameplay never reads the view.
 
-const HP := 2600.0                # (tuned in the jungle test: at 1300 a rifle ended it in about three wound cycles, at 2000 phases 2 and 3 lasted 4 s each)
+const HP := 1300.0                # (halved 2026-11-28, user: it took too long in the swamp. The jungle test had tried 1300 and 2000 first; the thirds still gate it, so every phase is seen)
 const D_R := 1.5
 const SWEEP_H := 0.6              # the whirl hits feet below this: a plain jump (peak ~1.7 m) clears it for about half a second
 const VAULT_T := 0.7              # after you are seen over the roots, this long before the whirl can hit you again
@@ -81,6 +81,7 @@ const LEAD := [0.0, 0.0, 0.5, 0.8]   # how far ahead of you the sap is aimed, by
 var dervish := true
 var heavy_boss := true
 var boss_bar := "THE BRIAR DERVISH"
+var plant := true              # fx/fx.gd: sap and a squelch when hit, no sparks, clang or smoking wreck (added 2026-11-26 for the swamp: it died like a robot)
 var mv := &"drop"
 var mt := 0.0
 var phase := 1

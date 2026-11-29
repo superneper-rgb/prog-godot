@@ -110,6 +110,7 @@ func travel(p: Dictionary) -> void:
 		Game.hud.toast("THIS DOOR ISN'T OPEN YET", 1.6)
 		return
 	travelling = true
+	Game.prefetch_level(to)      # its scene loads on worker threads while the screen fades out (2026-11-22: level changes were 5-15 s)
 	if Game.night_vision.on and not Game.night_vision.busy:
 		Game.night_vision.toggle()
 	Game.save_game()

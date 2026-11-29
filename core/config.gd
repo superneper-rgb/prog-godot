@@ -2,6 +2,8 @@ extends Node
 ## Autoload Config: central tuning, ported value for value from CONFIG in the three.js game (index.html config.js).
 ## A level that changes one of these for itself lists it in its `config_overrides`; Game restores defaults on unload.
 
+const SfxFight := preload("res://audio/sfx_fight.gd")
+
 # --- input ---
 var deadzone := 0.15          # radial deadzone (both sticks)
 var move_exp := 1.3           # left stick response curve
@@ -65,6 +67,11 @@ var wall_run_time := 1.5
 var wall_run_min := 4.0
 var wall_run_speed := 9.5
 var wall_kick := 7.5
+var wall_jump := 0            # 1 = slide down walls and kick off them (World.kickable says which; a level turns it on)
+var wall_slide_speed := 3.2   # m/s down the wall while sliding
+var wall_jump_out := 6.8      # m/s away from the wall on the kick
+var wall_jump_up := 1.05      # the kick's rise, times jump_vel
+var wall_jump_lock := 0.22    # s after a kick the stick does not steer
 var jet_air := 1.25
 var high_jump_mult := 1.75
 var jump_cut_vel := 5.5
@@ -97,6 +104,13 @@ var hang_drop := 2.05
 var hang_time := 0.22
 var pull_time := 0.62
 var hang_twist := 1.5
+var shimmy_speed := 1.4       # hand over hand along a ledge (m/s)
+var ledge_hop := 0.85         # jumping back off a ledge or a ladder: this much of a ground jump
+
+# --- ladders (World.ladders) ---
+var ladder_up := 2.1          # m/s at full stick, a pull per rung
+var ladder_down := 2.8
+var ladder_slide := 7.0       # sprint held while going down: hands and feet off the rungs, sliding the rails
 
 # --- swimming ---
 var swim_speed := 3.3
@@ -106,7 +120,6 @@ var swim_drag := 2.4
 var swim_turn_k := 6.0
 var swim_float := 1.35
 var swim_hop := 4.2
-var swim_climb := 1.9
 
 # --- camera ---
 var fov := 62.0
@@ -174,6 +187,11 @@ var player_regen := 6.0
 var player_regen_delay := 5.0
 
 var _defaults := {}
+
+
+## The first code of the game to run (the first autoload, made before Game's scripts are even loaded): start on what takes a while and needs nothing.
+func _init() -> void:
+	SfxFight.request()
 
 
 func _ready() -> void:

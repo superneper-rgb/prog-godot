@@ -1,12 +1,13 @@
 class_name OmRingFight
 extends RefCounted
-## OMNISPHERE: the fight on the containment ring. NEW (user, 2026-11-15; not in the JS, where the ring was an empty walk between three emitters on a shutter timer and the way out was a step over the railing).
-## THE GARRISONS: each emitter has a squad set down by a dropship; while a guard lives, green arcs feed the emitter's armour and its shutters stay shut. Kill them all and they blow open for good. THE BREAK: when the first emitter dies the ring's drive seizes (it lurches on to the next collider sector and stops turning) and the walkway toward the next emitter loses three 8 m sections: jetpack gaps. The second kill does the same to the next stretch. THE GUNSHIP: the last emitter is also covered by a Repo-Man gunship. Juniper, part charged, puts a bolt into it at each third of its health: it reels, hangs low and takes double damage. Shot down, it goes into the emitter and takes the armour with it. THE RUN: with the last emitter gone the ring falls away sector by sector from behind you, the walkway ahead loses three more sections, and the lifter waits off the far end of that stretch: run, burn, and jump for it there.
-## The ring is one exported mesh, so every section that can fall is cut out of it at load (triangles clipped on the section's edges) into a piece of its own. Its colliders are 48 fixed 7.5 degree sectors: a gap is the middle 6 degrees of one, so that sector goes off and two 1 m stubs stand in for what is left of it. The emitters are always fought 0, 1, 2 (OmSummit parks emitter 0 by the drop while you climb), so the run is always the stretch from emitter 2 on to emitter 0.
+## OMNISPHERE: the fight for the containment ring, 170 m up. Reworked (user, 2026-11-20). The 2026-11-15 version met three garrisons one after another on the walkway, each one wired to its emitter by green arcs that kept its shutters shut until the last guard died, with 8 m gaps to hop between them: a corridor, a lock, and nothing for the jetpack.
+## NOW: each emitter has a DECK (om_decks.gd), a real floor to fight on, and its capacitors are open the moment its fight starts: FOINT's garrison is there to kill you, not to hold a door shut. Shoot the emitter through them. At half its charge a second dropship comes. When it blows, the current it held fries what is left of its garrison and goes home to Juniper, and the whole stretch of ring on to the next emitter falls away: Juniper hangs HALOS in the gap (om_flight.gd) and you fly them, 80 and then 110 m of open air round the outside of the sphere. THE GUNSHIP holds the last emitter: Juniper, part charged, puts a bolt into it at each third of its health (it reels, hangs low and takes double damage); shot down, it goes into the emitter and takes it with it. THE RUN: the ring falls away sector by sector from behind you, the walkway ahead loses three sections, and the lifter waits off the far end: run, burn, and jump for it.
+## The ring no longer turns (the decks are bolted to it): it sits at ROT, so emitter A is at 160.8 degrees round the sphere's axis, B at 280.8, C at 40.8, and you come up onto it at 192, between A and the stretch that falls.
+## The ring is one exported mesh, so every section that can fall is cut out of it at load (triangles clipped on the section's edges) into a piece of its own, and the outer rail is cut away along each deck. Its colliders are 48 fixed 7.5 degree sectors.
 
 const SEC := TAU / 48.0
-const GAP_H := 3.0 * PI / 180.0      # half a gap: 6 degrees is 8.1 m along the middle of the walkway (a full burn carries 11.6 m; a plain jump about 5)
-const GAP_AT := [6, 8, 10]      # sectors past an emitter's own, toward the next emitter
+const GAP_H := 3.0 * PI / 180.0      # half a gap of the run: 6 degrees is 8.1 m along the middle of the walkway
+const GAP_AT := [6, 8, 10]      # the run's gaps: sectors past the last emitter's own
 const RM := 77.25      # the walkway's middle, and its two rails
 const R_IN := 73.35
 const R_OUT := 81.15
@@ -18,21 +19,30 @@ const OZ := -310.0
 const DECK := OY + 2.02
 const R0 := 73.0
 const R1 := 81.5
-const SEIZE_T := 1.4
-const RUN_FROM := 31      # the run: these sectors (the ring's own frame) fall behind you, from the last emitter's arena on
-const RUN_N := 20
-const ZONE_AT := 15      # sectors into the run: from here on a jump is the way out
-const PARK := PI - .35      # where emitter 0 waits (a world angle): 27 m along from where you drop onto the ring
+const ROT := -18.0 * SEC      # where the ring sits (its mesh's angle 0 is at world angle 135 degrees)
+const FLY := [[9, 16], [22, 32]]      # the stretches that fall after emitter A and after B (the ring's own sectors, first to last)
+const FLY_HALOS := [      # the halos hung in each: [degrees round the axis, metres out, metres over the deck], and where the last one throws you
+	[[210.0, 85.0, 7.0], [224.0, 93.0, 13.0], [238.0, 97.0, 16.0], [251.0, 93.0, 12.0], [262.0, 87.0, 7.0]],
+	[[307.0, 85.0, 7.0], [320.0, 93.0, 13.0], [334.0, 98.0, 17.0], [348.0, 98.0, 17.0], [2.0, 95.0, 13.0], [14.0, 91.0, 9.0], [24.0, 89.0, 6.0]],
+]
+const FLY_TO := [[274.5, 88.0, 2.0], [34.5, 88.0, 2.0]]      # onto the near end of the next emitter's deck
+const FLY_FROM := [199.0, 296.5]      # the lip you leave from (degrees), on the walkway's middle
+const LAND := 192.0      # where the throw puts you
+const RUN_FROM := 33      # the run: these sectors (the ring's own frame) fall behind you, from the last emitter's apron on
+const RUN_N := 17
+const ZONE_AT := 13      # sectors into the run: from here on a jump is the way out
 const BOSS_HP := 700.0
-# the three garrisons. d = metres along the ring from the emitter (+ = on toward the next one), r = radius, up = a drone's height over the deck
+# the garrisons, in their deck's own frame (om_decks.gd: u along the ring, v out from the deck's inner edge; v < 0 is the ring's walkway). up: a drone's height, or the gantry
 const SQUADS := [
-	[{"kind": "goon", "costume": "security", "gun": "smg", "d": -9.0, "r": 75.5}, {"kind": "goon", "costume": "security", "gun": "smg", "d": 10.0, "r": 79.0}, {"kind": "robot", "heavy": "assault", "d": 14.0, "r": 77.0}],
-	[{"kind": "drone", "d": -44.0, "r": 77.0, "up": 6.0}, {"kind": "drone", "d": -36.0, "r": 79.0, "up": 7.5}, {"kind": "robot", "heavy": "suppression", "d": 7.0, "r": 77.0}, {"kind": "goon", "costume": "security", "gun": "smg", "d": -8.0, "r": 75.5}, {"kind": "goon", "costume": "hazmat", "d": -4.0, "r": 79.5}],
-	[{"kind": "drone", "d": -44.0, "r": 77.0, "up": 6.0}, {"kind": "drone", "d": -36.0, "r": 75.5, "up": 7.5}, {"kind": "robot", "heavy": "elite", "d": 9.0, "r": 77.0}, {"kind": "robot", "heavy": "assault", "d": -11.0, "r": 77.5}, {"kind": "goon", "costume": "security", "gun": "smg", "d": 4.0, "r": 79.5}, {"kind": "goon", "costume": "security", "gun": "smg", "d": -5.0, "r": 75.0}],
+	{"first": [{"kind": "goon", "costume": "security", "gun": "smg", "u": -8.0, "v": 8.0}, {"kind": "goon", "costume": "security", "gun": "smg", "u": 9.0, "v": 10.0}, {"kind": "goon", "costume": "security", "gun": "pistol", "u": 2.0, "v": 14.0}, {"kind": "robot", "heavy": "assault", "u": -2.0, "v": 5.0}, {"kind": "goon", "costume": "hazmat", "u": 12.0, "v": 5.0}],
+		"more": [{"kind": "drone", "u": -6.0, "v": 9.0, "up": 6.0}, {"kind": "drone", "u": 7.0, "v": 8.0, "up": 7.0}, {"kind": "robot", "heavy": "suppression", "u": 0.0, "v": 16.8, "up": 6.0}]},
+	{"first": [{"kind": "robot", "heavy": "suppression", "u": -8.0, "v": 16.8, "up": 6.0}, {"kind": "robot", "heavy": "suppression", "u": 8.0, "v": 16.8, "up": 6.0}, {"kind": "goon", "costume": "security", "gun": "smg", "u": -10.0, "v": 5.0}, {"kind": "goon", "costume": "security", "gun": "smg", "u": 10.0, "v": 7.0}, {"kind": "goon", "costume": "hazmat", "u": 0.0, "v": 11.0}, {"kind": "drone", "u": -4.0, "v": 8.0, "up": 7.0}, {"kind": "drone", "u": 5.0, "v": 12.0, "up": 6.0}],
+		"more": [{"kind": "robot", "heavy": "elite", "u": 0.0, "v": 7.0}, {"kind": "drone", "u": -9.0, "v": 10.0, "up": 7.0}, {"kind": "drone", "u": 9.0, "v": 9.0, "up": 6.0}]},
+	{"first": [{"kind": "robot", "heavy": "elite", "u": 3.0, "v": 9.0}, {"kind": "robot", "heavy": "assault", "u": -9.0, "v": 7.0}, {"kind": "goon", "costume": "security", "gun": "smg", "u": 9.0, "v": 13.0}, {"kind": "goon", "costume": "security", "gun": "smg", "u": -5.0, "v": 14.0}]},
 ]
 
 
-## a section of the ring that can fall: a gap, or a whole sector of the run
+## a section of the ring that can fall: a gap of the run, or a whole sector (the run's, or a flight's)
 class Gap:
 	var c := 0.0      # centre, as an angle in the ring's own frame
 	var span := -1      # a gap: the stretch after emitter `span`
@@ -123,31 +133,29 @@ var audio: OmAudio
 var marks: OmMarks
 var craft: OmCraft
 var act2: OmAct2
+var ally: OmAlly
+var flight: OmFlight
 var jun: OmJuniper
 var ems: Array
 var ring: Node3D
 var root: Node3D
-var gaps: Array[Gap] = []
-var secs: Array[Gap] = []      # the run's sectors, in the order they fall (its three gaps are in `gaps`)
+var decks: OmDecks
+var gaps: Array[Gap] = []      # the run's three gaps
+var secs: Array[Gap] = []      # the run's sectors, in the order they fall
+var fsecs: Array = [[], []]      # the two flights' sectors (Gap), in the order they fall
+var flown: Array[bool] = [false, false]      # that stretch has gone
 var floors: Array = []      # the walkway's 48 sector floors and their rails, by world sector
 var rails: Array = []
-var seized := false
-var seize_t := -1.0
-var seize_from := 0.0
-var seize_to := 0.0
-var hold_t := 0.0      # no garrison is sent while the ring is still coming apart
-var want := -1
-var launched := -1
-var squad_n := 0
+var act := -1      # the emitter whose fight is on
+var live_t := 0.0
+var more := false
 var wave: OmSecurity.Wave
 var later: Array = []
-var teth: OmRibbon
-var teth_t := 0.0
 var safe := Vector3.ZERO
 var safe_ok := false
-var told := false
 var boss: Boss
 var boss_due := false
+var on_boss_down := Callable()      # the gunship went into the last emitter
 var jbolt: OmRibbon
 var jbolt_t := -1.0
 var jbolt_re := 0.0
@@ -157,7 +165,7 @@ var fall_em: Node3D      # the last emitter's wreck goes down with its sector
 var fall_em_t := -1.0
 
 
-func _init(p_lv: ExportedLevel, p_sec: OmSecurity, p_sets: OmSets, p_audio: OmAudio, p_marks: OmMarks, p_craft: OmCraft, p_act2: OmAct2, p_ems: Array) -> void:
+func _init(p_lv: ExportedLevel, p_sec: OmSecurity, p_sets: OmSets, p_audio: OmAudio, p_marks: OmMarks, p_craft: OmCraft, p_act2: OmAct2, p_ally: OmAlly, p_flight: OmFlight, p_ems: Array) -> void:
 	lv = p_lv
 	W = lv.world
 	sec = p_sec
@@ -166,32 +174,39 @@ func _init(p_lv: ExportedLevel, p_sec: OmSecurity, p_sets: OmSets, p_audio: OmAu
 	marks = p_marks
 	craft = p_craft
 	act2 = p_act2
+	ally = p_ally
+	flight = p_flight
 	jun = act2.jun
 	ems = p_ems
 	ring = marks.ring
+	ring.rotation.y = ROT
 	root = Node3D.new()
 	root.name = "OmRingFight"
 	lv.add_child(root)
-	teth = OmRibbon.new(root, 0x6dffb8)
 	jbolt = OmRibbon.new(root, 0xd8fff2)
-	var gap_L := {}
-	for j in 3:
-		for g: int in GAP_AT:
-			var G := Gap.new()
-			G.span = j
-			G.L = (_em_sector(j) + g) % 48
-			G.c = (G.L + .5) * SEC
-			gap_L[G.L] = true
-			gaps.append(G)
+	var taken := {}
+	for g: int in GAP_AT:
+		var G := Gap.new()
+		G.span = 2
+		G.L = (_em_sector(2) + g) % 48
+		G.c = (G.L + .5) * SEC
+		taken[G.L] = true
+		gaps.append(G)
 	for k in RUN_N:
 		var L := (RUN_FROM + k) % 48
-		if gap_L.has(L):
+		if taken.has(L):
 			continue
 		var G := Gap.new()
 		G.L = L
 		G.c = (L + .5) * SEC
 		secs.append(G)
-	for G: Gap in gaps + secs:
+	for f in 2:
+		for L in range(int(FLY[f][0]), int(FLY[f][1]) + 1):
+			var G := Gap.new()
+			G.L = L % 48
+			G.c = (G.L + .5) * SEC
+			(fsecs[f] as Array).append(G)
+	for G: Gap in _all():
 		G.spin = Vector3(randf_range(-.5, .5), 0.0, randf_range(-.5, .5))
 	_cut()
 	_find_sectors()
@@ -202,6 +217,44 @@ func _init(p_lv: ExportedLevel, p_sec: OmSecurity, p_sets: OmSets, p_audio: OmAu
 				G.stubs.append(W.add({"kind": "box", "cx": 0.0, "cz": 0.0, "hx": .13, "hz": .5, "top": FLOOR_TOP + 1.25, "bottom": FLOOR_TOP, "tag": "wall"}))
 		for s in G.stubs:
 			s.set_off(true)
+	decks = OmDecks.new(lv, audio, ring, [em_angle(0), em_angle(1), em_angle(2)])
+	_open_decks()
+	for f in 2:
+		var pts: Array = []
+		for q: Array in FLY_HALOS[f]:
+			pts.append(pt(q[0], q[1], q[2]))
+		flight.line("f%d" % f, pts, {"to": pt(FLY_TO[f][0], FLY_TO[f][1], FLY_TO[f][2])})
+	var prev := flight.on_take
+	flight.on_take = func(h: OmFlight.Halo) -> void:
+		if prev.is_valid():
+			prev.call(h)
+		_on_halo(h)
+
+
+## you went through one of the halos between two emitters: the core beside you answers (a bolt off the cage into the hoop, the sphere flaring)
+func _on_halo(h: OmFlight.Halo) -> void:
+	if not h.group.begins_with("f"):
+		return
+	var c := Vector3(OX, OY, OZ)
+	var from := c + (h.p - c).normalized() * 64.0
+	ally.zap(-1, from, null, h.p, .55, .5)
+	marks.flare(1.0)
+	marks.far_boom(from, 9.0, .35)
+
+
+func _all() -> Array:
+	return gaps + secs + (fsecs[0] as Array) + (fsecs[1] as Array)
+
+
+## a point by degrees round the sphere's axis, metres out and metres over the ring's deck
+static func pt(deg: float, r: float, up: float = 0.0) -> Vector3:
+	var a := deg_to_rad(deg)
+	return Vector3(OX + cos(a) * r, DECK + up, OZ + sin(a) * r)
+
+
+## where emitter k is, as a world angle (radians)
+func em_angle(k: int) -> float:
+	return float(ems[k].a) - ROT
 
 
 func _em_sector(k: int) -> int:
@@ -223,7 +276,7 @@ func _owner(a: float, own: PackedInt32Array, is_gap: PackedByteArray, all: Array
 	return own[si]
 
 
-## cut the sections that can fall out of the ring's mesh: the ring keeps everything else, each section gets a mesh of its own about its own middle (so it can tumble)
+## cut the sections that can fall out of the ring's mesh: the ring keeps everything else, each section gets a mesh of its own about its own middle (so it can tumble). The outer rail goes along each emitter's deck
 func _cut() -> void:
 	var mi: MeshInstance3D = null
 	for c in ring.get_children():
@@ -248,7 +301,7 @@ func _cut() -> void:
 	if src[Mesh.ARRAY_TEX_UV2] != null:
 		main.uv2 = src[Mesh.ARRAY_TEX_UV2]
 	var keep := PackedInt32Array()
-	var all: Array = gaps + secs
+	var all: Array = _all()
 	var own := PackedInt32Array()
 	own.resize(48)
 	own.fill(-1)
@@ -264,6 +317,7 @@ func _cut() -> void:
 	plain.resize(48)
 	for si in 48:
 		plain[si] = 1 if own[si] < 0 and own[(si + 1) % 48] < 0 and own[(si + 47) % 48] < 0 else 0
+	var rail_y := FLOOR_TOP - ring.position.y - mi.position.y + .05      # above this, out at the rim: the outer rail
 	var i := 0
 	var n_idx := idx.size()
 	var ids := [0, 0, 0]
@@ -274,8 +328,15 @@ func _cut() -> void:
 		ids[1] = idx[i + 1]
 		ids[2] = idx[i + 2]
 		i += 3
-		var cen := sv[ids[0]] + sv[ids[1]] + sv[ids[2]]
+		var cen := (sv[ids[0]] + sv[ids[1]] + sv[ids[2]]) / 3.0
 		var ca := atan2(cen.z, cen.x)
+		if cen.y > rail_y and U.hyp(cen.x, cen.z) > 80.6:      # the outer rail: gone along each emitter's deck (a triangle that straddles the end of a deck goes with its middle)
+			var on_deck := false
+			for e: Variant in ems:
+				if absf(angle_difference(float(e.a), ca)) < 1.5 * SEC:
+					on_deck = true
+			if on_deck:
+				continue
 		if plain[_sector(ca)] != 0:
 			keep.append(ids[0])
 			keep.append(ids[1])
@@ -393,97 +454,110 @@ func _find_sectors() -> void:
 			(rails[i] as Array).append(s)
 
 
+## the outer rail's colliders are off along each deck (after every restore too)
+func _open_decks() -> void:
+	for k in 3:
+		var i0 := _sector(em_angle(k))
+		for d: int in [-1, 0, 1]:
+			for s: World.Solid in rails[(i0 + d + 48) % 48]:
+				if U.hyp(s.cx - OX, s.cz - OZ) > 79.0:
+					s.set_off(true)
+
+
 func _after(t: float, fn: Callable) -> void:
 	later.append({"t": t, "fn": fn})
 
 
-## guards still standing between you and the active emitter, the gunship included (-1: its garrison is not here yet)
-func guards_left() -> int:
-	if wave == null or sec.cur_wave != wave:
-		return -1
-	var down := 0
-	var up := 0
-	for r: Robot in wave.spawned:
-		if r.dead or r.gone:
-			down += 1
-		else:
-			up += 1
-	var n := maxi(up, squad_n - down) if wave.pending > 0 else up
-	return n + (1 if boss_due else 0)
-
-
-## the active emitter's garrison is dead: its shutters can go
-func guards_down(n_dead: int) -> bool:
-	return launched == n_dead and wave != null and sec.cur_wave == wave and wave.pending == 0 and guards_left() == 0
-
-
-## the ring objective for n_dead emitters down is live: its garrison comes (once the ring has finished coming apart)
-func begin(n_dead: int) -> void:
-	if n_dead < 3:
-		want = maxi(want, n_dead)
-
-
-func _launch(n: int) -> void:
-	launched = n
-	sec.open_wave("ring%d" % n)
+# ------------------------------------------------------------------------------------------------ the emitters' fights
+## the emitter objective for k is live: its garrison comes
+func begin(k: int) -> void:
+	if k < 0 or k > 2 or act == k:
+		return
+	act = k
+	live_t = 0.0
+	more = false
+	sec.open_wave("ring%d" % k)
 	wave = sec.cur_wave
-	var in_t := 4.5
-	var q: float = float(ems[n].a) - ring.rotation.y - marks.ring_w * (in_t + 1.2)      # where the emitter will be when the squad jumps
-	var squad: Array = []
-	for s: Dictionary in SQUADS[n]:
-		var a := q + float(s.d) / RM
-		var d := s.duplicate()
-		d["land"] = [OX + cos(a) * float(s.r), DECK + float(s.get("up", 0.0)), OZ + sin(a) * float(s.r)]
-		squad.append(d)
-	squad_n = squad.size()
-	var qa := q + .55
-	var qb := q - .5
-	sec.inject({"via": "ship", "in_t": in_t, "squad": squad,
-		"from": [OX + cos(qa) * 230.0, DECK + 46.0, OZ + sin(qa) * 230.0],
-		"hover": [OX + cos(q) * 79.5, DECK + 9.5, OZ + sin(q) * 79.5],
-		"leave": [OX + cos(qb) * 260.0, DECK + 70.0, OZ + sin(qb) * 260.0]})
-	if not told:
-		told = true
-		Game.hud.toast("DROPSHIP  -  THE GUARDS FEED THE EMITTER'S ARMOUR", 3.2)
-	if n == 2:      # the last one: the gunship comes in as the dropship pulls out
+	_ship(k, SQUADS[k].first, 3.2)
+	var D: OmDecks.Deck = decks.decks[k]
+	var home := D.pt(-13.0, -3.0, -.06)
+	flight.safety(home, em_angle(k), DECK - 26.0)
+	if k == 2:      # the last one: the gunship comes in as the dropship pulls out
 		boss_due = true
-		_after(9.0, _boss_in)
+		_after(7.0, _boss_in)
 
 
-## an emitter died (n are down now): the ring comes apart a stretch further
+## emitter k's fight is on and its capacitors are open
+func live(k: int) -> bool:
+	return act == k and live_t > 2.2
+
+
+func _ship(k: int, list: Array, in_t: float) -> void:
+	var D: OmDecks.Deck = decks.decks[k]
+	var q := em_angle(k)
+	var squad: Array = []
+	for s: Dictionary in list:
+		var p := D.pt(float(s.u), float(s.v), float(s.get("up", 0.0)))
+		var d := s.duplicate()
+		d["land"] = [p.x, p.y, p.z]
+		squad.append(d)
+	var h := D.pt(0.0, 10.0, 10.5)
+	sec.inject({"via": "ship", "in_t": in_t, "squad": squad,
+		"from": [OX + cos(q + .5) * 250.0, DECK + 50.0, OZ + sin(q + .5) * 250.0],
+		"hover": [h.x, h.y, h.z],
+		"leave": [OX + cos(q - .45) * 270.0, DECK + 70.0, OZ + sin(q - .45) * 270.0]})
+
+
+## an emitter died (n are down now): what it held fries what is left of its garrison, and the ring comes apart a stretch further
 func on_kill(n: int) -> void:
+	var C: Combat = Game.combat
+	var from: Vector3 = (ems[n - 1].cap_glow as Node3D).global_position + Vector3(0.0, 2.6, 0.0)
+	sec.abort_ships()      # (a dropship still unloading keeps who it has: nobody lands on a dead emitter)
+	if C != null and wave != null:
+		for r: Robot in wave.spawned:
+			if not r.dead and not r.gone:
+				ally.zap(-1, from, r, Vector3.ZERO, .5, .6)
+				C.damage(r, 4000.0, {"x": from.x, "z": from.z}, 10.0)
+				Game.fx.explosion(Vector3(r.x, r.y + 1.0, r.z), 2.0)
+	act = -1
 	if n >= 3:
 		return
-	hold_t = 7.0
-	_after(3.4, func() -> void:
-		var t0 := .5
-		if not seized:
-			_seize()
-			t0 = SEIZE_T + .3
-		else:
-			_lurch()
-		var k := 0
-		for G in gaps:
-			if G.span == n - 1:
-				_after(t0 + k * .55, func() -> void: _drop(G, false))
-				k += 1)
+	_after(3.0, func() -> void: _open_flight(n - 1, false))
+
+
+## the stretch after emitter f falls (instant: a checkpoint load, it is simply not there) and his halos hang in it
+func _open_flight(f: int, instant: bool) -> void:
+	if flown[f]:
+		return
+	flown[f] = true
+	var list: Array = fsecs[f]
+	if instant:
+		for G: Gap in list:
+			_drop_sector(G, true)
+		return
+	_lurch()
+	for k in list.size():
+		var G: Gap = list[k]
+		_after(.5 + k * .28, func() -> void: _drop_sector(G, false))
+	_after(.9 + list.size() * .28, func() -> void: fly(f))
+
+
+## the flight objective for f is live: the halos are up, and a fall puts you back on the lip you left
+func fly(f: int) -> void:
+	if not flown[f]:
+		_open_flight(f, true)
+	var name := "f%d" % f
+	if not flight.shown(name):
+		flight.show(name, true, ally.chest())
+		Game.hud.toast("THE RING IS GOING  -  FLY HIS HALOS TO EMITTER %s" % "ABC"[f + 1], 3.4)
+	var home := pt(FLY_FROM[f], RM)
+	flight.safety(home, deg_to_rad(float(FLY_FROM[f])) + PI, DECK - 26.0)      # (facing on round the ring: yaw 0 looks along +z)
 
 
 func _lurch() -> void:
 	audio.play("sphereGroan")
 	Game.fx.shake = maxf(Game.fx.shake, 1.6)
 	marks.pulse({"max": 260.0, "kick": 1.2})
-
-
-## the drive seizes: the ring jerks on to the next sector line and stops for good
-func _seize() -> void:
-	seized = true
-	marks.ring_w = 0.0
-	seize_from = ring.rotation.y
-	seize_to = ceilf((seize_from + SEC * .35) / SEC) * SEC
-	seize_t = 0.0
-	_lurch()
-	Game.hud.toast("THE RING HAS SEIZED  -  BURN ACROSS THE GAPS", 3.2)
 
 
 func _boom_at(q: float) -> void:
@@ -494,7 +568,7 @@ func _boom_at(q: float) -> void:
 	audio.play_at("boomBig", p)
 
 
-## a gap opens (instant: a checkpoint load, it is simply not there)
+## a gap of the run opens (instant: it is simply not there)
 func _drop(G: Gap, instant: bool) -> void:
 	if G.gone:
 		return
@@ -523,8 +597,8 @@ func _drop(G: Gap, instant: bool) -> void:
 	_boom_at(q)
 
 
-## a whole sector of the run goes (and the stubs of any gap beside it)
-func _drop_sector(G: Gap) -> void:
+## a whole sector goes (and the stubs of any gap beside it)
+func _drop_sector(G: Gap, instant: bool = false) -> void:
 	if G.gone:
 		return
 	G.gone = true
@@ -542,9 +616,16 @@ func _drop_sector(G: Gap) -> void:
 		elif g.L == (G.L + 47) % 48:
 			for k in 3:
 				g.stubs[3 + k].set_off(true)
+	if instant:
+		if G.piece != null:
+			G.piece.visible = false
+		return
 	if G.piece != null:
 		G.fall = 0.0
-	if G.L == _em_sector(2):      # the dead emitter stands on this one
+	var es := _em_sector(2)
+	if G.L >= es - 1 and G.L <= es + 1:      # the last emitter's deck hangs on these three
+		decks.drop(2)
+	if G.L == es:      # and its wreck stands on this one
 		var e: Variant = ems[2]
 		fall_em = e.g
 		fall_em_t = 0.0
@@ -570,11 +651,12 @@ func _restore(G: Gap) -> void:
 		G.piece.rotation = Vector3.ZERO
 
 
-## put back for a stage (re)start. dead = emitters already down: the ring is as it stood after that many (seized, those stretches gone), turned so the last dead emitter is just behind the spawn. None down: emitter 0 is parked by the drop
-func reset(dead: int, escape: bool) -> void:
+## put back for a stage (re)start. dead = emitters already down: the ring is as it stood after that many (those stretches gone)
+func reset(dead: int, _escape: bool) -> void:
 	later.clear()
-	for G: Gap in gaps + secs:
+	for G: Gap in _all():
 		_restore(G)
+	flown = [false, false]
 	_boss_free()
 	boss_due = false
 	jbolt_t = -1.0
@@ -588,36 +670,16 @@ func reset(dead: int, escape: bool) -> void:
 	fall_em_t = -1.0
 	for s: World.Solid in ems[2].body:
 		s.set_off(false)
-	seized = false
-	seize_t = -1.0
-	hold_t = 0.0
-	want = -1
-	launched = -1
+	act = -1
+	live_t = 0.0
+	more = false
 	wave = null
 	safe_ok = false
-	told = false
-	teth.node.visible = false
-	if dead <= 0:
-		if escape:
-			ring.rotation.y = float(ems[0].a) - PARK
-		return
-	seized = true
-	marks.ring_w = 0.0
-	var e_last: float = ems[mini(dead, 3) - 1].a
-	ring.rotation.y = roundf((e_last - (PI - 2.5 * SEC)) / SEC) * SEC
-	for G in gaps:
-		if G.span < mini(dead, 2):
-			_drop(G, true)
-
-
-## while you ride the lift and climb the riser the ring brings emitter 0 round to the drop and holds it there (so the first fight is always 27 m from where you land, and the run out is always the same stretch). on: you are on your way up
-func park(dt: float, on: bool) -> void:
-	if not on or seized:
-		return
-	var d := fposmod(float(ems[0].a) - ring.rotation.y - PARK, TAU)      # how far it still has to come (it only turns one way)
-	if d > TAU - .02:
-		d = 0.0
-	marks.ring_w = clampf(d * .35, 0.0, .25)
+	ring.rotation.y = ROT
+	decks.reset()
+	_open_decks()
+	for f in mini(dead, 2):
+		_open_flight(f, true)
 
 
 # ------------------------------------------------------------------------------------------------ the gunship
@@ -627,7 +689,7 @@ func _boss_in() -> void:
 	var b := Boss.new()
 	b.s = craft.gunship()
 	b.s.group.scale = Vector3.ONE * 1.25
-	var q: float = float(ems[2].a) - ring.rotation.y
+	var q := em_angle(2)
 	b.from = Vector3(OX + cos(q + .5) * 290.0, DECK + 60.0, OZ + sin(q + .5) * 290.0)
 	b.s.group.position = b.from
 	b.T = OmProp.make(9790, b.from.x, b.from.z, b.from.y, 4.5, 3.4, BOSS_HP)
@@ -637,7 +699,7 @@ func _boss_in() -> void:
 	b.last_hp = BOSS_HP
 	boss = b
 	audio.play_at("gunshipPass", b.from)
-	Game.hud.toast("GUNSHIP!")
+	Game.hud.toast("GUNSHIP  -  BRING IT DOWN ON THE EMITTER", 3.2)
 
 
 func _boss_free() -> void:
@@ -649,10 +711,10 @@ func _boss_free() -> void:
 	boss = null
 
 
-## where the gunship flies: back and forth off the outside of the ring by the last emitter
+## where the gunship flies: back and forth off the outside of the last emitter's deck
 func _boss_path(b: Boss) -> Vector3:
-	var q: float = float(ems[2].a) - ring.rotation.y + sin(b.t * .2) * .42
-	var r := RM + 24.0 + cos(b.t * .31) * 5.0
+	var q := em_angle(2) + sin(b.t * .2) * .36
+	var r := RM + 34.0 + cos(b.t * .31) * 5.0
 	return Vector3(OX + cos(q) * r, DECK + 12.0 + sin(b.t * .7) * 2.5, OZ + sin(q) * r)
 
 
@@ -697,14 +759,16 @@ func _update_boss(dt: float, P: Player, C: Combat) -> void:
 		if randf() < dt * 14.0:
 			Game.fx.explosion(g.position + Vector3((randf() - .5) * 4.0, 1.0, (randf() - .5) * 4.0), 1.6)
 		if u >= 1.0:
-			sets.boom(to.x, to.y, to.z, 10.0, 30.0)
+			sets.boom(to.x, to.y, to.z, 10.0, 0.0, {"harmless": true})
 			Game.fx.explosion(to, 8.0)
 			Game.fx.sparks(to, 120, 20.0, null, 0xffc060)
 			Game.fx.shake = maxf(Game.fx.shake, 2.0)
 			audio.play_at("boomBig", to)
 			g.visible = false
 			b.ph = "done"
-			boss_due = false      # (the emitter's armour went with it: guards_down lets the shutters go)
+			boss_due = false
+			if on_boss_down.is_valid():      # (the emitter went with it: nothing left to shoot)
+				on_boss_down.call()
 		return
 	# hits during a stagger count twice
 	if b.ph == "stagger" and T.hp < b.last_hp:
@@ -734,7 +798,7 @@ func _update_boss(dt: float, P: Player, C: Combat) -> void:
 	elif b.ph == "stagger":
 		b.stag_t -= dt
 		var q := atan2(want_p.z - OZ, want_p.x - OX)
-		var low := Vector3(OX + cos(q) * (RM + 15.0), DECK + 6.5, OZ + sin(q) * (RM + 15.0))
+		var low := Vector3(OX + cos(q) * (RM + 27.0), DECK + 6.5, OZ + sin(q) * (RM + 27.0))
 		pos = g.position.lerp(low, minf(1.0, dt * 1.6))
 		if randf() < dt * 10.0:
 			Game.fx.sparks(g.position + Vector3((randf() - .5) * 5.0, 0.0, (randf() - .5) * 5.0), 10, 8.0, null, 0xc8fff0)
@@ -743,7 +807,7 @@ func _update_boss(dt: float, P: Player, C: Combat) -> void:
 			b.fire_t = 1.5
 	else:
 		pos = g.position.lerp(want_p, minf(1.0, dt * 1.4))
-	# over the riser's tower (or anything else up here): climb and settle at limited speed, never a snap
+	# over the deck's gantry (or anything else up here): climb and settle at limited speed, never a snap
 	var lift_want := OmCraft.hull_lift(W, pos.x, pos.y + 5.0, pos.z, 0.0, 0.0, 10.0) if b.ph != "in" else 0.0
 	var tv := clampf((lift_want - b.lift) * 2.2, -2.2, 7.0)
 	b.lv += (tv - b.lv) * minf(1.0, dt * 3.5)
@@ -773,8 +837,7 @@ func _update_boss(dt: float, P: Player, C: Combat) -> void:
 	if b.missile_t <= 0.0:
 		b.missile_t = 8.0
 		for k in 2:
-			var a := atan2(P.z - OZ, P.x - OX) + (randf() - .5) * .1
-			var to := Vector3(OX + cos(a) * RM, DECK, OZ + sin(a) * RM)
+			var to := Vector3(P.x + (randf() - .5) * 5.0, DECK, P.z + (randf() - .5) * 5.0)
 			sets.after(k * .3, func() -> void:
 				if boss == b and b.ph == "fight" and is_instance_valid(b.s.group):
 					act2._missile(b.s.group.position + Vector3(0, -1.5, 0), to))
@@ -791,7 +854,7 @@ func pickup_angle() -> float:
 	return (RUN_FROM + ZONE_AT + 2.5) * SEC - ring.rotation.y
 
 
-## far enough along the run that going off the ring is the way out (before that a fall puts you back, and costs you)
+## far enough along the run that going off the ring is the way out (before that a fall puts you back)
 func in_zone(P: Player) -> bool:
 	return not exit_on or (P != null and _run_s(P.x, P.z) >= ZONE_AT * SEC * RM - 1.0)
 
@@ -804,13 +867,33 @@ func start_exit() -> void:
 	front = -1.0
 	var k := 0
 	for G in gaps:
-		if G.span == 2:
-			_after(4.2 + k * .4, func() -> void: _drop(G, false))
-			k += 1
+		_after(4.2 + k * .4, func() -> void: _drop(G, false))
+		k += 1
 	_after(5.6, func() -> void: front = 0.0)
 
 
-func _update_exit(dt: float, P: Player, C: Combat) -> void:
+func _update_exit(dt: float, P: Player) -> void:
+	# the last piece of ring he stood on (never the lip of a gap): where a fall short of the lifter puts him back, ahead of the collapse
+	if P.grounded and absf(P.y - DECK) < .3:
+		var r := U.hyp(P.x - OX, P.z - OZ)
+		if r > R0 + .5 and r < R1 - .5:
+			var q := atan2(P.z - OZ, P.x - OX)
+			var clear := true
+			for G in gaps:
+				if G.gone and absf(angle_difference(G.c - ring.rotation.y, q)) < GAP_H + .03:
+					clear = false
+			if clear:
+				safe = Vector3(P.x, DECK, P.z)
+				safe_ok = true
+	if in_zone(P):
+		flight.floor_y = -INF      # past here a fall is the jump: the dive takes it
+	else:
+		var s := maxf(maxf(front, 0.0) + 14.0, _run_s(safe.x, safe.z) if safe_ok else 30.0)
+		var q := RUN_FROM * SEC - ring.rotation.y + s / RM
+		for G in gaps:      # never onto a hole
+			if G.gone and absf(angle_difference(G.c - ring.rotation.y, q)) < GAP_H + .03:
+				q = G.c - ring.rotation.y + GAP_H + .06
+		flight.safety(Vector3(OX + cos(q) * RM, DECK, OZ + sin(q) * RM), -q, DECK - 14.0)
 	if front < 0.0:
 		return
 	var me := _run_s(P.x, P.z)
@@ -823,41 +906,17 @@ func _update_exit(dt: float, P: Player, C: Combat) -> void:
 		var s := front - 10.0 - randf() * 60.0
 		var q := RUN_FROM * SEC - ring.rotation.y + s / RM
 		marks.far_boom(Vector3(OX + cos(q) * RM, DECK - randf() * 20.0, OZ + sin(q) * RM), randf_range(6.0, 11.0), .3)
-	# off the ring short of the lifter: back on it ahead of the collapse, and it hurts
-	if not P.dead and P.y < DECK - 14.0 and not in_zone(P):
-		var s := maxf(front + 14.0, _run_s(safe.x, safe.z) if safe_ok else -1e9)
-		var q := RUN_FROM * SEC - ring.rotation.y + s / RM
-		for G in gaps:      # never onto a hole
-			if G.gone and absf(angle_difference(G.c - ring.rotation.y, q)) < GAP_H + .03:
-				q = G.c - ring.rotation.y + GAP_H + .06
-		P.x = OX + cos(q) * RM
-		P.y = DECK + .05
-		P.z = OZ + sin(q) * RM
-		P.vx = 0.0
-		P.vy = 0.0
-		P.vz = 0.0
-		Game.rig.snap_to(P)
-		C.hurt_player(P, 25.0, P.x + sin(q), P.z - cos(q), "melee")      # (from behind him along the run: any shove is onward, never off the edge)
 
 
-## dq: how far the ring turned this frame. live: the emitters are still being fought
-func update(dt: float, P: Player, C: Combat, dq: float, live: bool) -> void:
+## live: the emitters are still being fought
+func update(dt: float, P: Player, C: Combat, live_now: bool) -> void:
 	for i in range(later.size() - 1, -1, -1):
 		later[i].t = float(later[i].t) - dt
 		if float(later[i].t) <= 0.0:
 			var f: Callable = later[i].fn
 			later.remove_at(i)
 			f.call()
-	if seize_t >= 0.0:
-		seize_t += dt
-		var u := minf(1.0, seize_t / SEIZE_T)
-		ring.rotation.y = lerpf(seize_from, seize_to, 1.0 - pow(1.0 - u, 3.0))
-		if randf() < dt * 30.0:
-			var a := randf() * TAU
-			Game.fx.sparks(Vector3(OX + cos(a) * R0, OY + .4, OZ + sin(a) * R0), 8, 9.0, null, 0xffc060)
-		if u >= 1.0:
-			seize_t = -1.0
-	for G: Gap in gaps + secs:
+	for G: Gap in _all():
 		if G.fall >= 0.0:
 			G.fall += dt
 			G.piece.position = G.pivot + Vector3(0.0, -9.0 * G.fall * G.fall, 0.0)
@@ -870,9 +929,15 @@ func update(dt: float, P: Player, C: Combat, dq: float, live: bool) -> void:
 		fall_em.position.y = -9.0 * fall_em_t * fall_em_t
 		if fall_em_t > 5.0:
 			fall_em_t = -1.0
-	hold_t = maxf(0.0, hold_t - dt)
-	if live and want > launched and hold_t <= 0.0:
-		_launch(want)
+	decks.update(dt, P, C)
+	# the fight that is on: half the emitter's charge gone, and FOINT sends more
+	if live_now and act >= 0 and not ems[act].dead:
+		live_t += dt
+		var T: OmProp = ems[act].T
+		if not more and SQUADS[act].has("more") and live(act) and T.hp < T.max * .5:
+			more = true
+			_ship(act, SQUADS[act].more, 3.0)
+			Game.hud.toast("DROPSHIP", 1.8)
 	_update_boss(dt, P, C)
 	if jbolt_t >= 0.0:      # Juniper's bolt up into the gunship
 		jbolt_t += dt
@@ -890,61 +955,11 @@ func update(dt: float, P: Player, C: Combat, dq: float, live: bool) -> void:
 		if jbolt_t >= .9 or boss == null:
 			jbolt_t = -1.0
 			jbolt.node.visible = false
-	var any := false
-	if wave != null and sec.cur_wave == wave:
+	if wave != null and sec.cur_wave == wave and C != null:
 		for r: Robot in wave.spawned:
-			if r.dead or r.gone:
-				continue
-			any = true
-			if r.drone:
-				continue
-			if r.y < DECK - 10.0:      # off the ring: he is not coming back
+			if not r.dead and not r.gone and not r.drone and r.y < DECK - 10.0:      # off the deck: he is not coming back
 				C.damage(r, 1e4, {"x": r.x, "z": r.z}, 0.0)
-			elif dq != 0.0 and absf(r.y - DECK) < .5:      # the ring carries the guards as it carries you
-				var dx := r.x - OX
-				var dz := r.z - OZ
-				var c := cos(dq)
-				var s := sin(dq)
-				r.x = OX + dx * c + dz * s
-				r.z = OZ - dx * s + dz * c
-				r.yaw += dq
-	# the arcs from the emitter to whoever still feeds it
-	teth_t -= dt
-	if not live or not any or launched < 0:
-		teth.node.visible = false
-	elif teth_t <= 0.0:
-		teth_t = .06
-		var from: Vector3 = (ems[launched].cap_glow as Node3D).global_position + Vector3(0.0, 2.6, 0.0)
-		teth.clear()
-		for r: Robot in wave.spawned:
-			if r.dead or r.gone or r.dev_passive:
-				continue
-			var to := Vector3(r.x, r.y + (.3 if r.drone else 1.4), r.z)
-			if from.distance_to(to) < 70.0:
-				teth.ribbon(from, to, 9, 1.1, .16)
-		teth.flush()
-		teth.node.visible = true
 	if P == null or P.dead:
 		return
-	# the last piece of ring he stood on (never the lip of a gap)
-	if seized and P.grounded and absf(P.y - DECK) < .3:
-		var r := U.hyp(P.x - OX, P.z - OZ)
-		if r > R0 + .5 and r < R1 - .5:
-			var q := atan2(P.z - OZ, P.x - OX)
-			var clear := true
-			for G in gaps:
-				if G.gone and absf(angle_difference(G.c - ring.rotation.y, q)) < GAP_H + .03:
-					clear = false
-			if clear:
-				safe = Vector3(P.x, DECK, P.z)
-				safe_ok = true
 	if exit_on:
-		_update_exit(dt, P, C)
-	elif seized and live and safe_ok and P.y < DECK - 14.0:      # a fall into a gap: back where he stood (no 170 m wait for the magma)
-		P.x = safe.x
-		P.y = safe.y + .05
-		P.z = safe.z
-		P.vx = 0.0
-		P.vy = 0.0
-		P.vz = 0.0
-		Game.rig.snap_to(P)
+		_update_exit(dt, P)

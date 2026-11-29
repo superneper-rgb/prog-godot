@@ -59,6 +59,54 @@ func _footing_plinths(level: ExportedLevel, c: Vector3) -> void:
 		level.world.add({"kind": "box", "cx": c.x + s * 8.05, "cz": c.z - 51.2, "hx": 1.95, "hz": 1.2, "bottom": c.y, "top": c.y + 11.3, "tag": "bound"})
 
 
+## The two lower tiers as tools/dome/build_foint_dome.py TIERS has them (radius, top), and the radius of the next one up (its roof plates end 0.5 m off it).
+const TERRACES: Array[Vector3] = [Vector3(46.0, 8.7, 41.8), Vector3(41.8, 15.3, 37.2)]
+
+
+## Added 2026-11-22 (user: "no collision on these parts of the foint dome" at 39.5, -1.3, 246.1). The export's tier colliders are flat discs at each tier's top, but the
+## model's terrace is a parapet (top + 0.32) and then a sloped plate roof climbing to top + rise + 0.3 at the next wall (build_mound), so the player stood up to 1.75 m deep
+## in the plates. Each plate gets two convex pieces (parapet, then the slope) over the flat disc, carried on into the next tier's collider, and each joint's clamp a box.
+## Only the two tiers the player can stand on: above them the export has one tall cylinder. The gate bay has no plates (in_gate) and keeps the gate's colliders.
+func _terrace_roofs(level: ExportedLevel, dome: Node3D) -> void:
+	if level.world == null:
+		return
+	var xf := dome.global_transform
+	var pieces: Array[PackedVector3Array] = []
+	var n_pl := 72      # BAYS * plates (3 on both tiers)
+	var half := PI / 24.0      # the builder's HALF
+	for k in TERRACES.size():
+		var rk := TERRACES[k].x
+		var top := TERRACES[k].y
+		var nxt := TERRACES[k].z
+		var rise := minf(1.5, 0.22 * ((TERRACES[k + 1].y if k + 1 < TERRACES.size() else 21.1) - top))      # roof_rise(k + 1)
+		var ro := rk - 0.9 - 0.42
+		var ri := nxt + 0.5
+		var rin := (37.4 if k == 1 else 41.8) - 0.3      # into the next tier's own collider (the export's radii, a hair off the model's)
+		# (r, y) outlines, outside first: the parapet, then the roof slope on to the next wall
+		var outlines: Array = [[Vector2(rk + 0.35, top), Vector2(rk + 0.35, top + 0.32), Vector2(ro, top + 0.42), Vector2(ro, top)],
+			[Vector2(ro, top), Vector2(ro, top + 0.42), Vector2(ri, top + rise + 0.3), Vector2(rin, top + rise + 0.3), Vector2(rin, top)]]
+		for i in n_pl:
+			var t0 := i * TAU / n_pl - half
+			var t1 := t0 + TAU / n_pl
+			if absf(wrapf((t0 + t1) / 2.0 - PI, -PI, PI)) < half:
+				continue
+			for ol: Array in outlines:
+				var pts := PackedVector3Array()
+				for th: float in [t0, t1]:
+					for p: Vector2 in ol:
+						pts.append(xf * Vector3(sin(th) * p.x, p.y, cos(th) * p.x))
+				pieces.append(pts)
+		# the clamp over every joint between bays: its top at top + 0.75 from Rk - 1.6 out to Rk + 0.7 (sloping on to Rk + 1.3 under that)
+		for b in 24:
+			var th := (b + 0.5) * TAU / 24.0
+			if absf(wrapf(th - PI, -PI, PI)) < half + 0.02:
+				continue
+			var rc := rk - 0.3
+			var cpos := xf * Vector3(sin(th) * rc, top, cos(th) * rc)
+			level.world.add({"kind": "box", "cx": cpos.x, "cz": cpos.z, "hx": 0.95, "hz": 1.3, "yaw": th, "bottom": cpos.y, "top": cpos.y + 0.75, "tag": "bound"})
+	level.world.add_convex(pieces, "bound")
+
+
 func _init(level: ExportedLevel) -> void:
 	var a: Array = level.node_named("FointDome")
 	if a.is_empty():
@@ -104,6 +152,7 @@ func _init(level: ExportedLevel) -> void:
 		elif m.albedo_texture != null and _is(m, 0xffffff) and mi.get_parent() == dome:
 			mi.visible = false      # the JS sign card and the thorn crest card: the model has both as armour
 	_footing_plinths(level, dome.global_position)
+	_terrace_roofs(level, dome)
 	_build(dome)
 	_ok =plate_m != null and red_m != null and sign_m != null and halo != null and crest != null and door_glow != null and crown_glow != null and ring != null
 	if not _ok:

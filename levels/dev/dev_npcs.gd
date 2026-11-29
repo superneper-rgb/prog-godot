@@ -16,6 +16,7 @@ const BUILT_IN := [
 	{"id": "the_boss", "name": "THE BOSS", "note": "Trench-coat boss: procedural idle / walk", "radius": .4, "height": 1.9, "hp": 220.0, "make": "mixamo", "file": "res://assets/npcs/the-boss/model.glb"},
 	{"id": "frug", "name": "FRUG", "note": "Box-headed red bruiser: Meshy clips, feet-fixed walk/run, stands otherwise", "radius": .45, "height": 1.75, "hp": 200.0, "make": "frug", "costume": "muscle"},
 	{"id": "frug_suit", "name": "FRUG (SUIT)", "note": "Same model + rig, suit costume", "radius": .45, "height": 1.75, "hp": 200.0, "make": "frug", "costume": "suit"},
+	{"id": "lord_caliber", "name": "LORD CALIBER", "note": "Club 9 owner: full hero rig, jaw/teeth speech, blink, golden aura, 7-chain cape physics", "radius": .38, "height": 1.24, "hp": 240.0, "make": "lord_caliber"},
 	{"id": "prog", "name": "PROG", "note": "Playable character, bind pose", "file": "res://assets/prog.glb", "radius": .4, "height": 1.8, "hp": 200.0},
 	{"id": "tommy", "name": "TOMMY", "note": "Playable character, bind pose", "file": "res://assets/tommy.glb", "scale": .68, "radius": .4, "height": 1.33, "hp": 120.0},
 ]
@@ -245,6 +246,26 @@ class TalkerInst:
 		a.update(time, dt)
 
 
+class LordCaliberInst:
+	extends Inst
+	var body: LordCaliberBody
+
+	func _init() -> void:
+		has_move = true
+		body = LordCaliberBody.new()
+		body.stance = &"power"
+		body.aura = 0.35
+		root = body
+		mats = body.mats
+
+	func set_move(v: float) -> void:
+		body.speed = v
+
+	func update(_time: float, dt: float) -> void:
+		body.floor_y = root.global_position.y
+		body.update(dt)
+
+
 ## own copy of every material: hit flashes must not leak to the other spawns
 static func own_mats(model: Node, mats: Array[Material]) -> void:
 	for c: Node in model.find_children("*", "MeshInstance3D", true, false):
@@ -284,4 +305,6 @@ static func _make(def: Dictionary, holder: Node3D) -> Inst:
 			return AlienInst.new(true)
 		"talker":
 			return TalkerInst.new(def.id)
+		"lord_caliber":
+			return LordCaliberInst.new()
 	return GlbInst.new(def)

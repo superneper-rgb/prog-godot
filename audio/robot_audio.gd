@@ -23,7 +23,7 @@ const ROBOT_SOUNDS := {
 	"boss-sweep": {"duration": 0.7, "gain": 0.17, "cooldown": 0.5, "limit": 1},
 	"boss-shutdown": {"duration": 2.4, "gain": 0.35, "cooldown": 2.0, "limit": 1},
 }
-const PITCH := {"robot": 1.0, "guard": 0.9, "mech": 0.76, "spider": 1.22, "drone": 1.12}
+const PITCH := {"robot": 1.0, "guard": 0.9, "mech": 0.76, "spider": 1.22, "drone": 1.12, "worker": 1.3}      # (worker: FOINT WAREHOUSE's small worker robots, enemies/worker_bot.gd)
 
 
 func _init(p_sfx: Variant) -> void:
@@ -34,6 +34,8 @@ func _init(p_sfx: Variant) -> void:
 static func robot_sound_kind(r: Variant) -> String:
 	if r == null or not _f(r, &"robot") or _f(r, &"npc") or _f(r, &"meat") or _f(r, &"human") or CreatureAudio.creature_kind(r) != "":
 		return ""
+	if _f(r, &"worker_bot"):
+		return "worker"
 	if _f(r, &"spider"):
 		return "spider"
 	if _f(r, &"drone"):

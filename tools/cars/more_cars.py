@@ -476,7 +476,11 @@ def bus():
     parts['trim'].append(box('pod_a', 0.6, 3.2, -0.62, 0.62, 2.98, 3.17, M['trim'], 0.07))
     parts['trim'].append(box('pod_b', -4.4, -1.6, -0.62, 0.62, 2.98, 3.17, M['trim'], 0.07))
     wl = [(AX_F, TRACK, WR, WW), (AX_F, -TRACK, WR, WW), (AX_R, TRACK, WR, WW), (AX_R, -TRACK, WR, WW)]
-    return finish(parts, [], wl, M, blades=13)
+    # the driver's door, on the left just ahead of the front wheel, over a cab with the driver's seat up high (its floor clears the wheel arch) and the wheel.
+    # (2026-11-22, user: the bus had no door, so its driver climbed out through the side panel and Prog got in the same way. levels/hub/city_cars.gd DOORS and SEATS match this.)
+    door = {'f0': 4.40, 'f1': 5.12, 'u0': 0.55, 'u1': 2.28, 's_in': 1.08, 's_out': 1.21, 'belt': None, 'cab': (4.10, 5.20, 1.05, 2.28),
+            'seat': (4.62, 0.62, 1.26), 'wheel': (5.04, 0.62, 1.66, 1.15, 0.21)}
+    return finish(parts, [], wl, M, blades=13, door=door)
 
 
 def saucer_g():

@@ -1,9 +1,20 @@
 class_name OmAct2
 extends RefCounted
-## OMNISPHERE act two (JS act2.js): everything past Checkpoint Gamma's gate, up to the moment Juniper is free. ASSEMBLY LINE: conveyor, three stamping presses (telegraphed slams), the Quarterly Review; then the LINE GOES HAYWIRE (belt and presses triple, bodies on hooks swing across the floor at head height, half-built robots ride out of the hopper). FREIGHT DOCKS: the FOINT gunship (chin cannon, missile salvos; it burns, spirals and crashes). CONTAINMENT: shoot both seals on each of Juniper's four cuffs while security pours in; every freed arm slams whoever is near it; every cuff that comes off lets his current loose across the floor. Then the belt: he tears the hoses out and breaks out, the frame is swept apart and he punches the west wall out. The art is exported; the moving bits are found by name.
+## OMNISPHERE act two (JS act2.js): everything past Checkpoint Gamma's gate, up to the moment Juniper is free. ASSEMBLY LINE: conveyor, three stamping presses (telegraphed slams), the Quarterly Review; then the LINE GOES HAYWIRE (belt and presses triple, bodies on hooks swing across the floor at head height, half-built robots ride out of the hopper). FREIGHT DOCKS: the FOINT gunship (chin cannon, missile salvos; it burns, spirals and crashes). CONTAINMENT, "BREAKOUT" (reworked, user 2026-11-20): shoot the two locks on each of Juniper's four cuffs while security pours in. Every cuff that comes off sends a NOVA across the room that only FOINT feels, and the arm it frees fights for you from then on (om_ally.gd): lower arms slam, upper arms throw bolts. The closer he is to free, the more FOINT sends. Then the belt: he tears the hoses out and breaks out, the frame is swept apart and he punches the west wall out. The art is exported; the moving bits are found by name.
 
 const J := {"x": -200.0, "z": -265.0, "floor": 18.0, "r": 45.0}
 const ROCKET_SPOT := [-233.8, 18.0, -70.5]
+const SEAL_HP := 150.0      # a cuff's lock (was 70: one Jawbreaker round, from the doorway)
+const BELT_HP := 240.0
+const NOVA_R := 48.0
+# CONTAINMENT's waves, by how many arms were free when it was called (4 = the belt). One arrival: [door (0 east, 1 west, 2 north), kind, heavy variant or costume, gun, seconds after the call, lane across the doorway]
+const WAVES := [
+	[[2, "goon", "security", "smg", 0.0, -1.0], [2, "goon", "security", "pistol", .7, 1.0], [0, "drone", "", "", 1.2, 0.0], [0, "drone", "", "", 2.0, 0.0], [1, "goon", "security", "smg", 2.6, 0.0]],
+	[[1, "robot", "assault", "", 0.0, 0.0], [0, "goon", "security", "smg", .6, -1.0], [0, "goon", "hazmat", "", 1.4, 1.0], [2, "drone", "", "", 2.0, 0.0], [2, "drone", "", "", 2.8, 0.0]],
+	[[2, "robot", "suppression", "", 0.0, -1.0], [0, "robot", "suppression", "", .8, 1.0], [1, "goon", "security", "smg", 1.4, 0.0], [1, "drone", "", "", 2.2, 0.0], [2, "drone", "", "", 2.6, 0.0], [0, "drone", "", "", 3.2, 0.0]],
+	[[1, "robot", "elite", "", 0.0, 0.0], [0, "robot", "assault", "", .9, 0.0], [2, "goon", "security", "smg", 1.5, -1.0], [2, "goon", "hazmat", "", 2.2, 1.0], [0, "drone", "", "", 2.8, 0.0], [1, "drone", "", "", 3.4, 0.0]],
+	[[2, "robot", "elite", "", 0.0, 0.0], [0, "robot", "elite", "", 1.0, 0.0], [1, "robot", "suppression", "", 1.8, 0.0], [0, "drone", "", "", 2.4, 0.0], [2, "drone", "", "", 2.9, 0.0], [1, "drone", "", "", 3.4, 0.0], [2, "goon", "security", "smg", 4.0, -1.0], [0, "goon", "security", "smg", 4.6, 1.0]],
+]
 const JUNIPER_TEXT := {"hi": "...h-hi.", "cuff1": "Oh. That one hurt less.", "cuff2": "Thank you. I think.", "cuff3": "I can feel my fingers again.", "cuff4": "That was the last one. Oh.", "free": "I can... go? Okay. Okay.", "fall": "Please don't fall.", "mine": "That's mine.", "oh": "Oh.", "fly": "I'm... up. This is up."}
 
 
@@ -159,13 +170,10 @@ var ships: Array[Ship] = []
 var missiles: Array[Missile] = []
 var doug := Doug.new()
 var doug_talker := false
-# THE FIGHT'S FLOOR (reworked, user 2026-11-15: you could stand there shooting the cuffs off, or on the walkway and take nothing). While the fight runs the drum is live on EVERY Draw, not only when a cuff comes off, and everything bolted down carries it: the floor and what stands on it (band: the ramps, the plinth, a cabinet), and the walkway ring. What moves is safe (om_lab.gd's lifts, carriages and baskets), and so are the banks' caps and the air. It hits for 45, twice if you stay. Robots are only cooked by a cuff's own surge (cook), or every Draw would clear the floor for you.
-var drum_deck := {"id": "drum", "x0": float(J.x) - 44.0, "x1": float(J.x) + 44.0, "z0": float(J.z) - 44.0, "z1": float(J.z) + 44.0, "top": J.floor, "disc": [J.x, J.z, 44.0], "big": true, "band": 4.4, "dmg": 45.0, "cook": false}
-var walk_deck := {"id": "drum-walk", "x0": float(J.x) - 36.0, "x1": float(J.x) + 36.0, "z0": float(J.z) - 36.0, "z1": float(J.z) + 36.0, "top": float(J.floor) + 4.5, "disc": [J.x, J.z, 36.7], "r0": 29.0, "dmg": 45.0, "cook": false, "n": 16}
-const CUFF_ORDER: Array[int] = [2, 3, 0, 1]      # one cuff is live at a time: the lower pair, then the upper pair (which you want height for)
-var belt_draw_t := 0.0
-var drum_surge_t := 0.0
-var fin := {"slam_t": 4.0, "arrivals_t": 3.0, "door": 0, "done": false}
+# THE FIGHT (reworked, user 2026-11-20). The 2026-11-15 version made the whole drum live on every Draw (floor, walkway and plinth shocked PROG for 45 unless he stood on something that moved): a hazard nobody walking in could read, and it is gone. The Draw is light and sound in here now, and his current only ever goes for FOINT. What paces the fight is FOINT itself: `fight.wave` is the last wave called, one per cuff, each heavier than the last.
+const CUFF_ORDER: Array[int] = [2, 3, 0, 1]      # one cuff is live at a time: the lower pair (his slams), then the upper pair (his bolts)
+var ally: OmAlly
+var fight := {"on": false, "wave": -1, "gen": 0, "quiet_t": 0.0, "trickle": 0}      # gen: a new one for every wave called and every start / stop, so an arrival still queued for an older wave is never sent
 var hay := {"on": false, "t": 0.0, "api": null, "spawn_t": 3.0, "made": [], "wait": -1.0, "wait_api": null}
 var released := false
 var clock := 0.0
@@ -276,7 +284,7 @@ func _init(p_lv: ExportedLevel, p_bo: Blockout, p_sec: OmSecurity, p_sets: OmSet
 			s.k = k
 			s.beacon = sec.shoot_beacon(c.seals[k], Vector3.ZERO, 2.2)
 			s.beacon.set_on(false)
-			s.T = OmProp.make(9600 + seals.size(), 0.0, 0.0, 0.0, .75, 1.5, 70.0)
+			s.T = OmProp.make(9600 + seals.size(), 0.0, 0.0, 0.0, .75, 1.5, BELT_HP if c.name == "belt" else SEAL_HP)
 			seals.append(s)
 
 
@@ -579,67 +587,78 @@ func _update_presses(dt: float, t: float, P: Player, C: Combat) -> void:
 					C.damage(r, 400.0, {"x": p.x, "z": -41.0}, 4.0)
 
 
-# a cuff comes off: his current gets loose across the whole floor (the Draw's warn -> surge on a round live deck), then the deck is withdrawn
-func _drop_drum_deck() -> void:
-	draw.live_decks.erase(drum_deck)
-	draw.live_decks.erase(walk_deck)
-	drum_deck.cook = false
-	drum_surge_t = 0.0
+## one arrival through one of the drum's doors: in through the frame, then a few metres onto the floor, where his own AI takes him
+func _door_arrival(q: Array) -> Dictionary:
+	var d: OmSecurity.Door = doors_w[int(q[0])]
+	var out := Vector3(d.x - float(J.x), 0.0, d.z - float(J.z)).normalized()
+	var side := Vector3(out.z, 0.0, -out.x) * (float(q[5]) * .9)
+	var F: float = J.floor
+	var heavy: bool = q[1] == "robot"
+	var a := {"via": "door", "door": d, "kind": q[1], "speed": 2.8 if heavy else 4.2,
+		"from": [d.x + out.x * 3.0 + side.x, F, d.z + out.z * 3.0 + side.z],
+		"path": [[d.x - out.x * 3.0 + side.x, F, d.z - out.z * 3.0 + side.z], [d.x - out.x * 11.0 + side.x * 3.0, F, d.z - out.z * 11.0 + side.z * 3.0]]}
+	if heavy:
+		a["heavy"] = q[2]
+	elif q[1] == "goon":
+		a["costume"] = q[2]
+		if q[3] != "":
+			a["gun"] = q[3]
+	return a
 
 
-func _live_drum() -> void:
-	for d: Dictionary in [drum_deck, walk_deck]:
-		if not draw.live_decks.has(d):
-			draw.live_decks.append(d)
+## FOINT answers: wave n comes through the doors (a moment after `delay`, so the nova's dead have fallen first)
+func _call_wave(n: int, delay: float) -> void:
+	fight.wave = n
+	fight.quiet_t = 0.0
+	fight.trickle = 0
+	fight.gen = int(fight.gen) + 1      # (a cuff shot off before the last wave was all in: what had not come through the door yet stays home)
+	var gen: int = fight.gen
+	for q: Array in WAVES[clampi(n, 0, WAVES.size() - 1)]:
+		var a := _door_arrival(q)
+		sets.after(delay + float(q[4]), func() -> void:
+			if fight.on and int(fight.gen) == gen:
+				sec.inject(a))
 
 
-func _cuff_surge() -> void:
-	_live_drum()
-	drum_deck.cook = true      # this one cooks the robots on the floor
-	drum_surge_t = 4.6
-	draw.trigger({})
-	alarm.call(5.0)
-	audio.play_at("draw", Vector3(J.x, float(J.floor) + 4.0, J.z))
-	Game.hud.toast("SURGE  -  GET OFF THE FLOOR", 1.8)
-
-
-func _finale_waves(dt: float, P: Player, C: Combat) -> void:
-	fin.arrivals_t = float(fin.arrivals_t) - dt
+## nobody left on the floor and the lock still on: FOINT does not let him work in peace (a pair at a time, a few times at most)
+func _trickle(dt: float) -> void:
 	var alive := 0
 	if sec.cur_wave != null:
 		for r: Robot in sec.cur_wave.spawned:
-			if not r.dead:
+			if not r.dead and not r.gone:
 				alive += 1
-	if float(fin.arrivals_t) <= 0.0 and alive < 9 and not fin.done:
-		fin.arrivals_t = 4.0      # (was 7.5: the cuffs were off before the third arrival reached you)
-		var d: OmSecurity.Door = doors_w[int(fin.door) % 3]
-		fin.door = int(fin.door) + 1
-		var kinds: Array = [["drone", ""], ["robot", "assault"], ["drone", ""], ["robot", "suppression"]][int(fin.door) % 4]      # (drones are half of them now: height is not free)
-		var out := Vector3(d.x - float(J.x), 0.0, d.z - float(J.z)).normalized()
-		var F: float = J.floor
-		var a := {"via": "door", "door": d, "kind": kinds[0], "speed": 2.8 if kinds[0] == "robot" else 4.2, "from": [d.x + out.x * 3.0, F, d.z + out.z * 3.0], "path": [[d.x - out.x * 3.0, F, d.z - out.z * 3.0], [d.x - out.x * 12.0, F, d.z - out.z * 12.0]]}
-		if kinds[0] == "robot":
-			a["heavy"] = kinds[1]
-		sec.inject(a)
-	# freed arms slam whoever is near them
-	fin.slam_t = float(fin.slam_t) - dt
-	var free: Array[int] = []
-	for i in jun.arms.size():
-		if jun.arms[i].free > .9:
-			free.append(i)
-	if not free.is_empty() and float(fin.slam_t) <= 0.0:
-		fin.slam_t = 5.5 / free.size()
-		var i: int = free[randi() % free.size()]
-		var A: OmJuniper.Arm = jun.arms[i]
-		jun.slam(i)
-		sets.after(.6, func() -> void:
-			var hp := jun.hand_world(A)
-			sets.boom(hp.x, float(J.floor) + .5, hp.z, 7.0, 0.0, {"harmless": true})
-			for r: Robot in C.enemies.robots:
-				if not r.dead and U.hyp(r.x - hp.x, r.z - hp.z) < 10.0:
-					C.damage(r, 500.0, {"x": hp.x, "z": hp.z}, 10.0)
-			if P != null and U.hyp(P.x - hp.x, P.z - hp.z) < 4.0:
-				C.hurt_player(P, 25.0, hp.x, hp.z, "melee"))
+		if sec.cur_wave.pending > 0:
+			alive += 1
+	fight.quiet_t = float(fight.quiet_t) + dt if alive == 0 else 0.0
+	if float(fight.quiet_t) > 7.0 and int(fight.trickle) < 4:
+		fight.quiet_t = 0.0
+		fight.trickle = int(fight.trickle) + 1
+		var k: int = fight.trickle
+		for q: Array in [[k % 3, "drone", "", "", 0.0, 0.0], [(k + 1) % 3, "goon", "security", "smg", .8, 0.0]]:
+			var a := _door_arrival(q)
+			var gen: int = fight.gen
+			sets.after(float(q[4]), func() -> void:
+				if fight.on and int(fight.gen) == gen:
+					sec.inject(a))
+
+
+## a wrist cuff is off (n of them now): the nova, the bank, and FOINT's answer
+func _cuff_off(n: int) -> void:
+	var C: Combat = Game.combat
+	ally.nova(2000.0 if n >= 4 else 230.0, NOVA_R, C)      # the last one empties the room: the belt is the next objective, and nobody is left standing to vanish when it starts
+	alarm.call(6.0)
+	if marks != null:
+		marks.flare(1.0)
+	if n == 1:
+		Game.hud.toast("ARM FREE  -  HE FIGHTS FOR YOU NOW", 2.6)
+	elif n == 3:
+		Game.hud.toast("HE IS THROWING BOLTS", 2.2)
+	if n < 4:
+		_call_wave(n, 2.2)
+		var gen: int = fight.gen
+		sets.after(1.2, func() -> void:
+			if fight.on and int(fight.gen) == gen:
+				arm_seals(false))      # the next cuff's locks light up
 
 
 # ---- the line goes haywire
@@ -748,13 +767,15 @@ func ships_down(n: int) -> bool:
 	return k >= n
 
 
-func finale(on: bool) -> void:
-	fin.done = not on
-	fin.arrivals_t = 2.0
-	belt_draw_t = 6.5
+## the fight starts (or stops): wave n is called at once (0 = the first locks, 4 = the belt)
+func fight_on(on: bool, n: int = 0) -> void:
+	fight.on = on
+	fight.gen = int(fight.gen) + 1
+	ally.on = on
+	ally.rate = 1.6 if n >= 4 else 1.0      # all four arms loose: he is not waiting his turn any more
 	if on:
 		doug.flee = true
-		_live_drum()
+		_call_wave(n, .8)
 
 
 func doug_on() -> void:
@@ -768,9 +789,9 @@ func doug_on() -> void:
 
 ## the belt is off: the hoses come out, he roars, the plant dies (escape takes him from here)
 func release() -> void:
-	fin.done = true
+	fight_on(false)
 	released = true
-	_drop_drum_deck()
+	ally.nova(4000.0, 70.0, Game.combat)      # everything FOINT still has in the room
 	jun.tear_hoses()
 	alarm.call(60.0)
 	audio.play_at("boomBig", Vector3(J.x, 30.0, J.z))
@@ -802,7 +823,10 @@ func reset(stage: String, _obj: int, retry: bool) -> void:
 		s.armed_once = false
 		s.armed = false
 		s.beacon.set_on(false)
-	_drop_drum_deck()
+	fight.on = false
+	fight.gen = int(fight.gen) + 1
+	fight.wave = -1
+	ally.reset()
 	if not live:
 		jun.reset()
 		if late:
@@ -813,7 +837,6 @@ func reset(stage: String, _obj: int, retry: bool) -> void:
 			released = false
 			_restore_frame()
 			_restore_breach()
-	fin.done = true
 	doug.flee = false
 	doug.g.visible = stage == "drum"
 	doug.g.position = Vector3(float(J.x) + 9.8, J.floor, float(J.z) + 5.2)
@@ -836,6 +859,8 @@ func update(dt: float, P: Player, C: Combat) -> void:
 	for s in seals:
 		if not s.T.dead and s.T.hp <= 0.0:
 			s.T.dead = true
+		if s.T.dead and s.T.respawn_t < 1e8:      # a lock shot out stays out (Combat stands a plain target back up after 4 s: with the old 70 hp locks a slow second shot gave the first one back)
+			s.T.respawn_t = 1e9
 		var p := jun.seal_world(s.c, s.k)
 		s.T.x = p.x
 		s.T.bx = p.x
@@ -869,24 +894,14 @@ func update(dt: float, P: Player, C: Combat) -> void:
 					if k.arm >= 0 and k.open:
 						n += 1
 				say("cuff%d" % n)
-				_cuff_surge()
-				arm_seals(false)      # the next cuff goes live
 				if on_cuff.is_valid():
 					on_cuff.call(n)
-	if drum_surge_t > 0.0:
-		drum_surge_t -= dt
-		if drum_surge_t <= 0.0:
-			drum_deck.cook = false
-	if not fin.done and arms_free():      # the belt: the siphon pulls on him almost without a break
-		belt_draw_t -= dt
-		if belt_draw_t <= 0.0:
-			belt_draw_t = 6.5
-			draw.trigger({})
+				_cuff_off(n)
 	for s in seals:
 		if not s.T.dead:
 			s.armed_once = true
-	if not fin.done:
-		_finale_waves(dt, P, C)
+	if fight.on:
+		_trickle(dt)
 	jun.update(dt)
 	doug.update(dt)
 	# the frame coming apart, the wall chunks flying

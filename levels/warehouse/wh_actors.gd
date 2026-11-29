@@ -30,6 +30,8 @@ class Bot:
 
 	func setup(kind: String, nav: WhNav) -> void:
 		warehouse_kind = kind
+		squad_ai = true                                      # (enemies/robot_squad.gd; enforcers hold a firing lane, mechs close in)
+		squad_bias = &"gun" if kind == "guard" else (&"push" if kind == "mech" else &"")
 		if kind == "guard" or kind == "mech":
 			var big := kind == "mech"
 			var scale := 1.6 if big else 1.3

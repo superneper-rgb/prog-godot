@@ -42,9 +42,10 @@ func start() -> void:
 	var m := lv.mech
 	_head0 = lv.sambo.body.global_transform
 	var f := Vector3(sin(m.yaw), 0.0, cos(m.yaw))
-	_land = Vector3(m.x, PalaceSite.ly(PalaceSite.NF), m.z) + f * 3.2 + Vector3(1.4, 0.0, 0.0)
+	_land = Vector3(m.x, m.y, m.z) + f * 3.2 + Vector3(1.4, 0.0, 0.0)      # (where it fell: floor 6 now, the fight goes down the building)
 	_land.x = clampf(_land.x, 151.0, 175.5)
 	_land.z = clampf(_land.z, 187.0, 214.0)
+	_land = m.clear_spot(_land)      # (not in a column, the core or the props)
 	if lv.mech.legs != null:
 		lv.mech.legs.out = 0.0
 		lv.mech.legs.pose()
@@ -67,6 +68,24 @@ func _crossed(at: float) -> bool:
 	return _prev < at and t >= at
 
 
+## Off and put away (a checkpoint loaded from before the end)
+func reset() -> void:
+	if on:
+		leave_cine()
+	on = false
+	phase = &""
+	if not talker.is_empty():
+		Game.dialogue.talkers.erase(talker)
+		talker = {}
+	pilot.visible = false
+
+
+## During the talk the dialogue pauses play (the level's dt is 0), but he still moves: he was a statue for the whole talk until 2026-11-22. The level calls this with the real frame time.
+func talk_tick(real_dt: float) -> void:
+	if not on and phase == &"talk":
+		pilot.update(real_dt)
+
+
 func update(dt: float) -> void:
 	if not on:
 		return
@@ -77,7 +96,7 @@ func update(dt: float) -> void:
 	_prev = t
 	t += dt
 	var P := Game.player
-	var floor_y := PalaceSite.ly(PalaceSite.NF)
+	var floor_y := _land.y
 	match phase:
 		&"fly":      # the head off the wreck in an arc, bouncing on the slab; he tumbles out of the hatch
 			var u := seg(t, 0.0, T_LAND)
@@ -142,6 +161,8 @@ func update(dt: float) -> void:
 
 
 ## The talk: his three lines (begging, and talking down to Prog while he does it) and Prog's sigh, recorded
+## (the talk's shot: Prog's spot 1.2 m to the side and the camera 2 m out on the other. It was spot 1.25 m out and 0.55 to the side with the camera 1.7 m out on almost the
+## same line: right behind Prog's body, the "blocked camera" of the ending; user, 2026-11-20 asked for the fight to end on floor 6, which is where it showed up again)
 func _start_talk() -> void:
 	phase = &"talk"
 	pilot.kneel = 1.0
@@ -150,19 +171,23 @@ func _start_talk() -> void:
 	var P := Game.player
 	pilot.look_target = Vector3(P.x, P.y + 1.6, P.z)
 	var me := Dialogue.player_name()
-	var lines: Array = [
-		{"text": SamboLines.text("s_end_01"), "clip": SamboLines.DIR + "s_end_01.wav"},
-		{"text": SamboLines.text("s_end_02"), "clip": SamboLines.DIR + "s_end_02.wav"},
-		{"text": SamboLines.text("s_end_03"), "clip": SamboLines.DIR + "s_end_03.wav"},
-		{"text": SamboLines.text("p_end_01"), "who": me, "clip": SamboLines.DIR + "p_end_01.wav"},
-	]
+	var lines: Array = []
+	for id: String in ["s_end_01", "s_end_02", "s_end_03", "p_end_01"]:      # (as said to whoever is playing: played as Tommy, Sambo's own lines for him and Tommy's silent stare)
+		var sid := SamboLines.as_played(id)
+		if sid == "...":
+			lines.append(SamboLines.silent_beat())
+		elif sid != "":
+			var L := {"text": SamboLines.text(sid), "clip": SamboLines.DIR + sid + ".wav"}
+			if SamboLines.who(sid) == "PROG":
+				L["who"] = me
+			lines.append(L)
 	var pp := pilot.global_position
 	var yaw := atan2(P.x - pp.x, P.z - pp.z)
 	if not talker.is_empty():
 		Game.dialogue.talkers.erase(talker)
 	talker = Game.dialogue.add_talker({"id": "palace_sambo_end", "name": "SAMBO", "x": pp.x, "y": pp.y, "z": pp.z, "yaw": yaw, "radius": 0.1, "color": "#7be34a", "voice": "",
 		"lines": lines, "actor": self, "active": func() -> bool: return false,
-		"shot": {"cam_dist": 1.7, "cam_side": 0.25, "cam_y": 0.55, "look_y": 0.45, "look_side": 0.35, "spot_fwd": 1.25, "spot_side": 0.55},
+		"shot": {"cam_dist": 2.0, "cam_side": -0.15, "cam_y": 0.6, "look_y": 0.42, "look_side": 0.3, "spot_fwd": 1.05, "spot_side": 1.2},
 		"on_end": func(_d: Dictionary) -> void: _walk_off()})
 	on = false      # (the dialogue has the camera now; the walk-off takes it back)
 	leave_cine()
@@ -200,11 +225,12 @@ func _walk_off() -> void:
 	phase = &"walk"
 	_walk_t = 0.0
 	enter_cine(false)
-	lv.chat.push("uncle_vibes", "unc rolled his eyes so hard i felt it")
+	lv.chat.push("uncle_vibes", StreamChat.by_cam("unc rolled his eyes so hard i felt it", "lil bro didnt even blink. the AURA"))
 
 
 func _say_from_pilot(id: String) -> void:
-	var st := SamboLines.clip(id)
+	id = SamboLines.as_played(id)
+	var st := SamboLines.clip(id) if id != "" and id != "..." else null
 	if st == null:
 		return
 	var m := pilot.head_world()

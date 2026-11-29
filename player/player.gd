@@ -36,6 +36,14 @@ class RootedInput:
 const SUBSTEP := 1.0 / 90.0
 const WALL_DIRS: Array[Vector2] = [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]
 
+## Config.wall_jump (2026-11-22, new, not from the JS): airborne against a kickable wall (World.kickable), he slides down it slowly; jump kicks him off up and away. Two facing walls make a chimney.
+class WallSlide:
+	var nx := 0.0   # into the wall
+	var nz := 0.0
+	var t := 0.0
+	var lost := 0.0
+	var away := 0.0   # the stick pulled off the wall this long
+
 class WallRun:
 	var nx := 0.0   # into the wall
 	var nz := 0.0
@@ -67,6 +75,9 @@ class Ledge:
 	var x0 := 0.0
 	var z0 := 0.0
 	var y0 := 0.0
+	var fwd := -1.0  # how far along f the pull-up carries him (-1: radius + 0.15, a lip right at the wall)
+	var rev := false  # played backwards: over the edge from the top and down onto `then` (a ladder)
+	var then: World.Ladder = null
 
 ## JS P.factoryInteraction: a level's workstation pose (office operator, warehouse workstations)
 class FactoryInteraction:
@@ -97,6 +108,10 @@ var air_jump := false
 var jumping := false
 var wall_run: WallRun = null
 var wall_cd := 0.0
+var wall_slide: WallSlide = null
+var wall_lock := 0.0          # just kicked off a wall: the stick does not steer this long, so the kick carries
+var kick_n := Vector2.ZERO    # the wall last kicked off (into it) and its plane: that wall can't be caught again until he lands or catches another
+var kick_p := INF
 var pole: Pole = null
 var pole_cd := 0.0
 var jet_on := false
@@ -113,8 +128,15 @@ var swim_bob := 0.0
 var swim_ph := 0.0
 var swim_ring := 0.0
 var splash_k := 0.0
-var ladder: Variant = null    # { x, z, fx, fz, top }
-var lad_ph := 0.0
+var ladder: World.Ladder = null
+var lad_ph := 0.0             # rung cycle: one cycle = two rungs (left hand, right hand); runs backwards going down
+var lad_v := 0.0              # climbing speed, + up
+var lad_slide := false        # sliding down the rails (sprint held going down)
+var lad_cd := 0.0             # just let go of one: no grabbing another yet
+var ledge_cd := 0.0           # just let go of a ledge: no catching it again yet
+var hang_v := 0.0             # shimmy speed along the ledge, + to his right
+var hang_ph := 0.0            # shimmy cycle (hand over hand)
+var hang_away := 0.0          # how long the stick has been held away from the wall while hanging
 var hop_cd := 0.0
 var last_jump := &""          # jump | high | double | coyote | wall | jet | pole | ladder | back | side_l | side_r
 var land_impact := 0.0
@@ -133,6 +155,12 @@ var punching := false
 var punch_face: Variant = null  # yaw the body turns to while punching, or null
 var punch_stage := 0
 var punch_u := 0.0
+var blade_armed := false        # the sword is in hand (combat/blade_sim.gd): no ADS
+var melee_on := false           # a sword swing is playing: it sets the velocity and facing below, the stick does not steer
+var melee_vx := 0.0
+var melee_vz := 0.0
+var melee_yaw := 0.0
+var melee_no_jump := false      # too early in the swing to jump out of it
 var recoil := 0.0
 var ix := 0.0                 # impulse (a knockback), decays
 var iz := 0.0
@@ -237,6 +265,9 @@ func reset() -> void:
 	jumping = false
 	wall_run = null
 	wall_cd = 0.0
+	wall_slide = null
+	wall_lock = 0.0
+	kick_p = INF
 	pole = null
 	pole_cd = 0.0
 	jet_on = false
@@ -255,6 +286,13 @@ func reset() -> void:
 	splash_k = 0.0
 	ladder = null
 	lad_ph = 0.0
+	lad_v = 0.0
+	lad_slide = false
+	lad_cd = 0.0
+	ledge_cd = 0.0
+	hang_v = 0.0
+	hang_ph = 0.0
+	hang_away = 0.0
 	hop_cd = 0.0
 	last_jump = &""
 	land_impact = 0.0
@@ -273,6 +311,11 @@ func reset() -> void:
 	punch_face = null
 	punch_stage = 0
 	punch_u = 0.0
+	blade_armed = false
+	melee_on = false
+	melee_vx = 0.0
+	melee_vz = 0.0
+	melee_no_jump = false
 	recoil = 0.0
 	ix = 0.0
 	iz = 0.0
@@ -283,6 +326,14 @@ func reset() -> void:
 	weapon_idx = -1
 	aim_pitch = 0.0
 	aim_yaw = 0.0
+
+
+## how far through the pull-up he is, 0..1 (0 while hanging; runs backwards when climbing over the edge down onto a ladder)
+func pull_u() -> float:
+	if mode != &"pull":
+		return 0.0
+	var u := clampf(mode_t / Config.pull_time, 0.0, 1.0)
+	return 1.0 - u if ledge != null and ledge.rev else u
 
 
 func speed() -> float:
@@ -349,9 +400,11 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	pole_cd = maxf(0.0, pole_cd - dt)
 	land_t = maxf(0.0, land_t - dt)
 	slam_cd = maxf(0.0, slam_cd - dt)
+	lad_cd = maxf(0.0, lad_cd - dt)
+	ledge_cd = maxf(0.0, ledge_cd - dt)
 	if b_jump.pressed:
 		buffer_t = C.jump_buffer
-	ads = b_ads.held and armed and mode == &"normal" and not power_aim     # power mode: the gun is lowered, no ADS / scope
+	ads = b_ads.held and armed and mode == &"normal" and not power_aim and not blade_armed     # power mode: the gun is lowered, no ADS / scope (nor with the sword)
 	strafing = b_strafe.held and not ads
 
 	if mode != &"normal":
@@ -359,6 +412,8 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		jet_on = false
 		jetting = false
 		wall_run = null
+		wall_slide = null
+		wall_lock = 0.0
 		if mode == &"swim":
 			_swim_step(dt, inp, cam_yaw)
 		elif mode == &"ladder":
@@ -366,7 +421,7 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		elif mode == &"pole":
 			_pole_step(dt, inp, cam_yaw)
 		else:
-			_ledge_step(dt)
+			_ledge_step(dt, inp, cam_yaw)
 		return
 
 	# ---- crouch (hold). Can't stand up under a low ceiling. ----
@@ -385,7 +440,7 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 			pad_sprint = false
 		elif m.mag > 0.3 and not strafing and not crouching:
 			pad_sprint = true
-	var sprint_blocked := m.mag < 0.2 or strafing or crouching or punching or ads
+	var sprint_blocked := m.mag < 0.2 or strafing or crouching or punching or ads or melee_on
 	if sprint_blocked:
 		pad_sprint = false
 	sprinting = not sprint_blocked and (pad_sprint or b_sprint.held)
@@ -405,9 +460,15 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	# ---- wall run: airborne, fast, pushing into a wall => run along it (timed); A kicks off and refunds the air jump ----
 	if C.wall_run > 0:
 		_wall_run_step(dt, dx, dz, mag, b_crouch)
+	# ---- wall jump: slide down a kickable wall, A kicks off it ----
+	wall_lock = maxf(0.0, wall_lock - dt)
+	if C.wall_jump > 0:
+		_wall_slide_step(dt, dx, dz, mag, b_crouch)
 	# ---- jumping ----
 	var can_ground := grounded or coyote_t > 0.0
-	if wall_run != null and b_jump.pressed:
+	if wall_slide != null and buffer_t > 0.0 and not ads:
+		_wall_kick()
+	elif wall_run != null and b_jump.pressed:
 		var w := wall_run
 		var run := maxf(w.sp, C.run_speed) * 0.75
 		vx = w.tx * run - w.nx * C.wall_kick
@@ -422,7 +483,7 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		last_jump = &"wall"
 		events.append(&"wall_kick")
 		yaw = atan2(vx, vz)
-	elif buffer_t > 0.0 and can_ground:
+	elif buffer_t > 0.0 and can_ground and not melee_no_jump:
 		# crouch + jump: standing still = straight-up high jump; moving = low, long, fast gap leap
 		var cr_j := crouching and grounded and not ads
 		var mov := m.mag > 0.2 or sqrt(vx * vx + vz * vz) > 0.6
@@ -486,7 +547,7 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		vy = maxf(vy, C.jet_boost)
 		last_jump = &"jet"
 		events.append(&"jet")
-	elif b_jump.pressed and not ads and not slamming and not grounded and air_jump and coyote_t <= 0.0 and not _near_ground():
+	elif b_jump.pressed and not ads and not slamming and not grounded and air_jump and coyote_t <= 0.0 and not _near_ground() and not _kick_wall_near():
 		vy = C.jump_vel * C.double_jump_mult
 		air_jump = false
 		jumping = true
@@ -566,6 +627,13 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		ttx = w.tx * w.sp + w.nx * 1.5
 		ttz = w.tz * w.sp + w.nz * 1.5
 		rate = 45.0
+	if wall_slide != null:
+		ttx = wall_slide.nx * 1.5      # pressed lightly into the wall
+		ttz = wall_slide.nz * 1.5
+		rate = 40.0
+	elif wall_lock > 0.0:
+		ttx = vx                       # the kick carries: no steering yet
+		ttz = vz
 	if not grounded and long_j:
 		rate = 7.0
 		if t_mag < 0.01:
@@ -593,10 +661,19 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	else:
 		vx += ex / el * maxd
 		vz += ez / el * maxd
+	if melee_on and grounded:                    # a sword swing: its lunge is the whole ground speed (BladeSim)
+		vx = melee_vx
+		vz = melee_vz
 
 	# ---- facing ----
 	if wall_run != null:
 		yaw = U.damp_angle(yaw, atan2(wall_run.tx, wall_run.tz), 22.0, dt)
+	elif wall_slide != null:
+		yaw = U.damp_angle(yaw, atan2(-wall_slide.nx, -wall_slide.nz), 18.0, dt)     # back to the wall, looking where the kick goes
+	elif wall_lock > 0.0:
+		pass
+	elif melee_on:
+		yaw = melee_yaw                          # (BladeSim turns him with its own spring)
 	elif punch_face != null:
 		yaw = U.damp_angle(yaw, float(punch_face), 34.0, dt)
 	elif strafing or aiming:
@@ -612,15 +689,24 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	ix *= exp(-9.0 * dt)
 	iz *= exp(-9.0 * dt)
 	var nx := x + (vx + ix) * dt
+	var bumped := false
 	if not W.blocked(nx, z, y, h, r, C.step_up):
 		x = nx
 	else:
 		vx = 0.0
+		bumped = true
 	var nz := z + (vz + iz) * dt
 	if not W.blocked(x, nz, y, h, r, C.step_up):
 		z = nz
 	else:
 		vz = 0.0
+		bumped = true
+	if bumped and W.blocked(x, z, y, h, r, C.step_up):
+		_unwedge(dt)
+
+	# ---- a ladder: walk or jump into one, or walk back over the edge at its head ----
+	if lad_cd <= 0.0 and not slamming and not is_ai_clone and not W.ladders.is_empty() and _try_ladder(dx, dz, mag):
+		return
 
 	# ---- vertical ----
 	var prev_y := y
@@ -637,6 +723,8 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	if not grounded:
 		var gr := (0.0 if wall_run != null else (C.gravity_up * 0.6 if jetting else (C.gravity_up if vy > 0.0 else C.gravity_down))) * (C.apex_grav if (not slamming and absf(vy) < C.apex_vel) else 1.0)
 		var v_new := maxf(-C.max_fall, vy - gr * dt)
+		if wall_slide != null and v_new < -C.wall_slide_speed:      # the hands and boot drag on the wall: a slow slide, caught quickly
+			v_new = lerpf(v_new, -C.wall_slide_speed, 1.0 - exp(-14.0 * dt))
 		var dy := (vy + v_new) * 0.5 * dt
 		vy = v_new
 		var head_old := y + h
@@ -658,6 +746,9 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 				air_jump = false
 				jumping = false
 				wall_run = null
+				wall_slide = null
+				wall_lock = 0.0
+				kick_p = INF
 				if not slamming:      # heavy landings bleed speed
 					var ld := 1.0 - C.land_drag * clampf((land_impact - 10.0) / 12.0, 0.0, 1.0)
 					vx *= ld
@@ -678,12 +769,27 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 			_try_ledge(dx, dz, mag)
 	if C.pole_swing > 0 and not grounded and pole_cd <= 0.0 and not W.poles.is_empty():
 		_try_pole()
-	if W.water != null and not grounded and mode == &"normal":
+	if W.water != null and mode == &"normal":
 		var s: Variant = W.water.call(&"at", x, z)
-		if s != null and y < float(s) - 0.25:
+		# (2026-11-28: walking down a bank into a pool he stayed grounded and walked on along the bottom under the water. Now past chest deep he swims; 1.25 sits under
+		# the swim's own stand-up line, s - 1.1, so he does not flick between the two)
+		if s != null and y < float(s) - (1.25 if grounded else 0.25):
 			_enter_water(float(s))
 	if y < W.fall_reset_y:
 		reset()
+
+
+## Not in the port: he is inside something's side. Stepping slowly off a ledge, the ground lets go of him a little before the ledge's side stops counting as touching him, so he came down beside it wedged, every step
+## blocked until he jumped. Now he is eased out to the nearest free spot.
+func _unwedge(dt: float) -> void:
+	for d: float in [0.03, 0.06, 0.1, 0.16, 0.24, 0.34, 0.46]:
+		for k in 16:
+			var a := TAU * float(k) / 16.0
+			if not world.blocked(x + cos(a) * d, z + sin(a) * d, y, h, Config.radius, Config.step_up):
+				var m := minf(d, 3.0 * dt)
+				x += cos(a) * m
+				z += sin(a) * m
+				return
 
 
 # ---------------- swimming (world.water: at(x, z) -> surface height | null, level, ladders: [{ x, z, fx, fz, top }]) ----------------
@@ -709,6 +815,20 @@ func _enter_water(s: float) -> void:
 	splash_k = 0.2 + 0.8 * k
 	swim_ring = 0.0
 	events.append(&"splash")
+
+
+## Swimming into a bank whose floor rises under you (2026-11-28, the swamp: you got stuck at every pool's edge). A swimmer only steps 5 cm, so a sloped floor coming up
+## to meet the body stopped him short of where it is shallow enough to stand. Now a floor up to a step higher is climbed like a ramp, the body riding up on it until
+## the ground test below stands him up. A wall or a quay is still a wall: only a floor that fits under a normal step is taken.
+func _wade_up(px: float, pz: float, H: float, r: float) -> bool:
+	var st := Config.step_up
+	if world.blocked(px, pz, y, H, r, st):
+		return false
+	var g := world.ground_height(px, pz, r, y + st + 0.02)
+	if g > -INF and g > y:
+		y = g
+		vy = maxf(vy, 0.0)
+	return true
 
 
 ## in the water: stroke along the surface (camera relative, like running), bob on the swells, sink in and come back up after a plunge; swim into a ladder to climb out
@@ -766,12 +886,12 @@ func _swim_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	ix *= exp(-9.0 * dt)
 	iz *= exp(-9.0 * dt)
 	var nx := x + (vx + ix) * dt
-	if not W.blocked(nx, z, y, H, r, 0.05):
+	if not W.blocked(nx, z, y, H, r, 0.05) or _wade_up(nx, z, H, r):
 		x = nx
 	else:
 		vx = 0.0
 	var nz := z + (vz + iz) * dt
-	if not W.blocked(x, nz, y, H, r, 0.05):
+	if not W.blocked(x, nz, y, H, r, 0.05) or _wade_up(x, nz, H, r):
 		z = nz
 	else:
 		vz = 0.0
@@ -816,85 +936,253 @@ func _swim_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		swim_ring = 0.0
 		events.append(&"tread")
 	# ---- a ladder in front of you, and you swimming at it: grab on ----
-	var ladders: Variant = W.water.get(&"ladders")
-	if deep < 0.8 and ladders != null and mag > 0.3:
-		for L: Dictionary in ladders:
-			var ox: float = x - L.x
-			var oz: float = z - L.z
+	# (the quay ladders are World ladders now, 2026-11-22: the same ones you can climb down into the water from the quay)
+	if deep < 0.8 and mag > 0.3 and lad_cd <= 0.0 and not W.ladders.is_empty():
+		var dl := sqrt(dx * dx + dz * dz)
+		if dl == 0.0:
+			dl = 1.0
+		for L in W.ladders_near(x, z, y, 1.2):
+			var p := L.at(y + 1.0)
+			var ox: float = x - p.x
+			var oz: float = z - p.y
 			var out: float = -(ox * L.fx + oz * L.fz)
 			var side: float = absf(ox * L.fz - oz * L.fx)
-			if out < 0.0 or out > 1.15 or side > 0.75 or y > L.top:
+			if out < 0.0 or out > 1.15 or side > L.half + 0.45 or y > L.top:
 				continue
-			var dl := sqrt(dx * dx + dz * dz)
-			if dl == 0.0:
-				dl = 1.0
 			if (dx * L.fx + dz * L.fz) / dl < 0.45:
 				continue
-			mode = &"ladder"
-			mode_t = 0.0
-			ladder = L
-			lad_ph = 0.0
-			vx = 0.0
-			vz = 0.0
-			vy = 0.0
-			sprinting = false
-			pad_sprint = false
-			events.append(&"ladder_grab")
+			_mount_ladder(L)
 			return
 
 
-## on a quay ladder: hand over hand up out of the water, then the ledge pull-up over the top. Jump lets go.
+## Mount a ladder: from the front (walking, jumping or swimming into it) he takes hold where he is; from its head (top) the pull-up plays backwards, over the edge and down onto the rungs.
+func _mount_ladder(L: World.Ladder, from_top: bool = false) -> void:
+	var C := Config
+	mode_t = 0.0
+	lad_v = 0.0
+	lad_slide = false
+	hang_v = 0.0
+	vx = 0.0
+	vz = 0.0
+	vy = 0.0
+	sprinting = false
+	pad_sprint = false
+	crouching = false
+	h = C.height
+	flip = -1.0
+	jumping = false
+	long_j = false
+	air_jump = false
+	land_t = 0.0
+	swim_s = null
+	grounded = false
+	if from_top:
+		var foot := L.top - C.hang_drop
+		var p := L.at(foot + 1.0)
+		var sx := p.x - L.fx * (C.radius + 0.12)
+		var sz := p.y - L.fz * (C.radius + 0.12)
+		var e := Ledge.new()
+		e.t = y
+		e.fx = L.fx
+		e.fz = L.fz
+		e.fwd = maxf(0.0, (x - sx) * L.fx + (z - sz) * L.fz)
+		var side := (x - sx) * -L.fz + (z - sz) * L.fx       # keep where he stood across it for now; the ladder step centres him
+		e.x0 = sx - L.fz * side
+		e.z0 = sz + L.fx * side
+		e.y0 = foot
+		e.rev = true
+		e.then = L
+		ledge = e
+		ladder = null
+		mode = &"pull"
+		events.append(&"ladder_grab")
+		return
+	mode = &"ladder"
+	ladder = L
+	y = maxf(y, L.bottom)
+	events.append(&"ladder_grab")
+
+
+## Walking, jumping or falling into a ladder's rungs, or walking back over the edge at its head: take hold. True when he did.
+func _try_ladder(dx: float, dz: float, mag: float) -> bool:
+	if mag < 0.3:
+		return false
+	var C := Config
+	var dl := sqrt(dx * dx + dz * dz)
+	if dl < 1e-4:
+		return false
+	var ux := dx / dl
+	var uz := dz / dl
+	for L in world.ladders_near(x, z, y, 1.5):
+		var p := L.at(y + 1.0)
+		var ox := x - p.x
+		var oz := z - p.y
+		var out := -(ox * L.fx + oz * L.fz)          # in front of the rung face, on the climber's side
+		var side := absf(ox * L.fz - oz * L.fx)
+		if side > L.half + 0.3:
+			continue
+		var toward := ux * L.fx + uz * L.fz
+		var foot_top := L.top - C.hang_drop
+		if out > -0.05 and out < C.radius + 0.55 and toward > 0.55 and y >= L.bottom - 0.4 and y <= foot_top - 0.15 and (grounded or vy < 6.0):
+			_mount_ladder(L)
+			return true
+		if grounded and absf(y - L.top) < 0.35 and out < 0.0 and out > -(C.radius + 0.9) and toward < -0.55:
+			var q := L.at(foot_top + 1.0)
+			if world.blocked(q.x - L.fx * (C.radius + 0.12), q.y - L.fz * (C.radius + 0.12), foot_top, C.height, C.radius, 0.05):
+				continue      # something built over it since (a deck, a lid): no room to hang on its top rungs
+			_mount_ladder(L, true)
+			return true
+	return false
+
+
+## Off a ladder or a ledge into the air (a jump or a drop): no grabbing it again straight away.
+func _let_go() -> void:
+	mode = &"normal"
+	mode_t = 0.0
+	ladder = null
+	ledge = null
+	grounded = false
+	coyote_t = 0.0
+	jumping = false
+	air_jump = false
+	lad_v = 0.0
+	lad_slide = false
+	hang_v = 0.0
+	lad_cd = 0.4
+	ledge_cd = 0.45
+
+
+## On a ladder: the stick climbs (up = up, whatever the camera does), sprint going down slides the rails; at the top the ledge pull-up takes him over
+## the lip, at the foot he steps off onto the ground or sinks into the water. Jump kicks off backwards, crouch lets go.
 func _ladder_step(dt: float, inp: Variant) -> void:
 	var C := Config
-	var L: Dictionary = ladder
+	var W := world
+	var L := ladder
 	mode_t += dt
 	var b_jump: Inp.Btn = inp.btn(&"jump")
-	if b_jump.pressed and mode_t > 0.2:
-		mode = &"normal"
-		ladder = null
-		grounded = false
-		vx = -L.fx * 3.0
-		vz = -L.fz * 3.0
-		vy = 3.5
-		air_jump = false
-		jumping = false
+	var b_crouch: Inp.Btn = inp.btn(&"crouch")
+	var b_sprint: Inp.Btn = inp.btn(&"sprint")
+	var m: Inp.Stick = inp.move
+	if b_jump.pressed and mode_t > 0.15:
+		_let_go()
 		yaw = atan2(-L.fx, -L.fz)
+		vx = -L.fx * 3.6
+		vz = -L.fz * 3.6
+		vy = C.jump_vel * C.ledge_hop
+		jumping = true
+		air_jump = true           # a kick off the ladder can still double jump
 		last_jump = &"ladder"
 		events.append(&"ladder_off")
 		return
-	var sx: float = L.x - L.fx * (C.radius + 0.12)
-	var sz: float = L.z - L.fz * (C.radius + 0.12)
+	if b_crouch.pressed and mode_t > 0.15:
+		_let_go()
+		events.append(&"ladder_off")
+		return
+	var p := L.at(y + 1.0)
+	var sx := p.x - L.fx * (C.radius + 0.12)
+	var sz := p.y - L.fz * (C.radius + 0.12)
 	var k := 1.0 - exp(-14.0 * dt)
 	x += (sx - x) * k
 	z += (sz - z) * k
 	yaw = U.damp_angle(yaw, atan2(L.fx, L.fz), 16.0, dt)
 	if mode_t < 0.18:
 		return    # the grab
-	var RUNG := 0.3
+	const RUNG := 0.3
+	var want := m.y if absf(m.y) > 0.2 else 0.0
+	lad_slide = want < -0.2 and b_sprint.held
+	var tv := 0.0
+	if lad_slide:
+		tv = -C.ladder_slide
+	elif want > 0.0:
+		tv = C.ladder_up * minf(1.0, want * 1.2) * (0.55 + 0.45 * absf(sin(lad_ph * TAU)))    # a pull per rung: quick, then a breath
+	elif want < 0.0:
+		tv = C.ladder_down * maxf(-1.0, want * 1.2)
+	lad_v += (tv - lad_v) * (1.0 - exp(-(30.0 if absf(tv) > absf(lad_v) else 18.0) * dt))
 	var ph0 := lad_ph
-	var dy := C.swim_climb * (0.5 + 0.5 * absf(sin(lad_ph * TAU))) * dt    # a pull per rung: quick, then a breath
+	var dy := lad_v * dt
+	if dy > 0.0:
+		var cb := W.ceiling(x, z, C.radius, y + C.height, y + C.height + dy)
+		if not is_nan(cb):
+			dy = maxf(0.0, cb - C.height - 1e-3 - y)
+			lad_v = 0.0
 	y += dy
-	lad_ph += dy / (2.0 * RUNG)     # one cycle = two rungs (left hand, right hand)
-	if floori(lad_ph * 2.0) != floori(ph0 * 2.0):
+	if not lad_slide:
+		lad_ph += dy / (2.0 * RUNG)
+	if not lad_slide and floori(lad_ph * 2.0) != floori(ph0 * 2.0):
 		events.append(&"rung")
-	if y >= float(L.top) - C.hang_drop:     # hands on the lip: the ledge pull-up takes you over the top
-		y = float(L.top) - C.hang_drop
-		x = sx
-		z = sz
-		yaw = atan2(L.fx, L.fz)
-		var e := Ledge.new()
-		e.t = L.top
-		e.fx = L.fx
-		e.fz = L.fz
-		e.x0 = sx
-		e.z0 = sz
-		e.y0 = y
-		ledge = e
-		ladder = null
-		swim_s = null
-		mode = &"pull"
+	# the head: hands on the lip, and pushing on up takes him over it (when there is somewhere to stand)
+	var foot_top := L.top - C.hang_drop
+	if y >= foot_top:
+		y = foot_top
+		lad_v = 0.0
+		if want > 0.2:
+			var lip := _lip_ahead(sx, sz, L.fx, L.fz, L.top)
+			if lip >= 0.0:
+				var T := W.surface_in(sx + L.fx * (lip + 0.05), sz + L.fz * (lip + 0.05), L.top - 0.3, L.top + 0.3)
+				var ex := sx + L.fx * (lip + 0.25)
+				var ez := sz + L.fz * (lip + 0.25)
+				if T > -INF and not W.blocked(ex, ez, T, C.height, C.radius, 0.05):
+					x = sx
+					z = sz
+					yaw = atan2(L.fx, L.fz)
+					var e := Ledge.new()
+					e.t = T
+					e.fx = L.fx
+					e.fz = L.fz
+					e.x0 = sx
+					e.z0 = sz
+					e.y0 = y
+					e.fwd = lip + 0.25
+					ledge = e
+					ladder = null
+					mode = &"pull"
+					mode_t = 0.0
+					events.append(&"ledge")
+		return
+	if lad_v >= 0.0:
+		return
+	# the foot: onto the ground, into the water, or (a ladder that stops short) pushing on down lets go
+	var g := W.ground_height(x, z, C.radius * 0.6, y + 0.3)
+	if g > -INF and y <= g + 0.02:
+		y = g
+		mode = &"normal"
 		mode_t = 0.0
-		events.append(&"ledge")
+		ladder = null
+		grounded = true
+		lad_v = 0.0
+		land_impact = 9.0 if lad_slide else 4.0
+		lad_slide = false
+		lad_cd = 0.4
+		land_dur = C.land_dur * 0.6
+		land_t = land_dur
+		events.append(&"land")
+		return
+	if W.water != null:
+		var s: Variant = W.water.call(&"at", x, z)
+		if s != null and y < float(s) - C.swim_float:
+			mode = &"normal"
+			ladder = null
+			lad_cd = 0.6
+			vy = lad_v * 0.5
+			lad_v = 0.0
+			lad_slide = false
+			_enter_water(float(s))
+			return
+	if y <= L.bottom:
+		y = L.bottom
+		if want < -0.2:
+			_let_go()
+			events.append(&"ladder_off")
+
+
+## from (sx, sz) along f: the distance to the first point whose top is the lip T (to within 0.25 m), -1 if there is none within 1.6 m
+func _lip_ahead(sx: float, sz: float, fx: float, fz: float, T: float) -> float:
+	var s := 0.0
+	while s <= 1.6:
+		if world.surface_in(sx + fx * s, sz + fz * s, T - 0.25, T + 0.25) > -INF:
+			return s
+		s += 0.05
+	return -1.0
 
 
 # ---------------- wall run ----------------
@@ -911,6 +1199,90 @@ func _wall_probe(px: float, pz: float) -> Variant:
 			bd = d
 			best = [wd.x, wd.y, d]
 	return best
+
+
+# ---------------- wall jump (Config.wall_jump; World.kickable says which walls) ----------------
+## a kickable wall he may catch: not the one he just kicked off (same facing, same plane) until he lands or catches another
+func _can_catch(nx: float, nz: float) -> bool:
+	if kick_p != INF and nx * kick_n.x + nz * kick_n.y > 0.9 and absf((x * nx + z * nz) - kick_p) < 0.8:
+		return false
+	return world.kickable(Vector3(x + nx * (Config.radius + 0.3), y + h * 0.5, z + nz * (Config.radius + 0.3)))
+
+
+func _wall_slide_step(_dt: float, dx: float, dz: float, mag: float, b_crouch: Inp.Btn) -> void:
+	var C := Config
+	var s := wall_slide
+	if s != null:
+		s.t += _dt
+		var hit := world.blocked(x + s.nx * 0.14, z + s.nz * 0.14, y, h, C.radius, 0.05)
+		s.lost = 0.0 if hit else s.lost + _dt
+		var into := dx * s.nx + dz * s.nz
+		s.away = s.away + _dt if (mag > 0.3 and into < -0.5) else 0.0
+		if grounded or slamming or s.lost > 0.1 or s.away > 0.2 or b_crouch.pressed:
+			wall_slide = null     # let go: pulled away, slid off its end, or crouch drops him
+		return
+	if grounded or slamming or jetting or wall_run != null or vy > 6.0:
+		return
+	var g := world.ground_height(x, z, C.radius, y)
+	if g > -INF and g > y - 1.1:
+		return        # nearly on the floor: a bump, not a wall to slide
+	var px := dx if mag > 0.3 else vx
+	var pz := dz if mag > 0.3 else vz
+	var pl := sqrt(px * px + pz * pz)
+	if pl < 0.3:
+		return
+	var hit2: Variant = _wall_probe(px / pl, pz / pl)
+	if hit2 == null or float(hit2[2]) < 0.5:
+		return        # only a wall he is pushing into or flying at, not one he grazes
+	var hnx: float = hit2[0]
+	var hnz: float = hit2[1]
+	if not _can_catch(hnx, hnz):
+		return
+	var ns := WallSlide.new()
+	ns.nx = hnx
+	ns.nz = hnz
+	wall_slide = ns
+	wall_lock = 0.0
+	jumping = false
+	long_j = false
+	flip = -1.0
+	events.append(&"wall_slide")
+
+
+func _wall_kick() -> void:
+	var C := Config
+	var s := wall_slide
+	vx = -s.nx * C.wall_jump_out
+	vz = -s.nz * C.wall_jump_out
+	vy = C.jump_vel * C.wall_jump_up
+	kick_n = Vector2(s.nx, s.nz)
+	kick_p = x * s.nx + z * s.nz
+	wall_slide = null
+	wall_lock = C.wall_jump_lock
+	air_jump = true          # the double jump comes back with every kick
+	jumping = false          # a fixed kick: letting go of A does not cut it
+	buffer_t = 0.0
+	flip = -1.0
+	long_j = false
+	last_jump = &"wall"
+	events.append(&"wall_kick")
+	yaw = atan2(vx, vz)
+
+
+## flying at a kickable wall and about to touch it: a press now is a buffered kick, not the double jump
+func _kick_wall_near() -> bool:
+	if Config.wall_jump <= 0:
+		return false
+	var sp := sqrt(vx * vx + vz * vz)
+	if sp < 1.0:
+		return false
+	var look := clampf(sp * Config.jump_buffer, 0.25, 1.2)
+	for wd in WALL_DIRS:
+		if (wd.x * vx + wd.y * vz) / sp < 0.5:
+			continue
+		if world.blocked(x + wd.x * look, z + wd.y * look, y, h, Config.radius, 0.05) and _can_catch(wd.x, wd.y):
+			return true
+	return false
 
 
 func _wall_run_step(dt: float, dx: float, dz: float, mag: float, b_crouch: Inp.Btn) -> void:
@@ -1121,10 +1493,11 @@ func _pole_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 
 
 # ---------------- ledge grab ----------------
+## Falling (or near the top of a jump) and pushing at a ledge: catch it. He squares up to the wall it tops (any angle, not only the way he was going) and hangs.
 func _try_ledge(dx: float, dz: float, mag: float) -> void:
 	var C := Config
 	var W := world
-	if vy > 5.0 or mag < 0.3:
+	if vy > 5.0 or mag < 0.3 or ledge_cd > 0.0:
 		return
 	var fx := sin(yaw)
 	var fz := cos(yaw)
@@ -1151,6 +1524,14 @@ func _try_ledge(dx: float, dz: float, mag: float) -> void:
 		return    # flat top beyond the lip
 	if W.blocked(p2x, p2z, T, C.height, r, 0.05):
 		return    # room to stand
+	# square up to the wall under the lip (2026-11-22: he used to hang the way he happened to be facing, so shimmying ran into or off an angled wall)
+	var hit := W.ray_hit(Vector3(x, T - 0.25, z), Vector3(fx, 0.0, fz), r + 0.9)
+	if not hit.is_empty():
+		var n: Vector3 = hit.normal
+		var nl := Vector2(n.x, n.z).length()
+		if absf(n.y) < 0.5 and nl > 0.1 and (-n.x * fx - n.z * fz) / nl > 0.6:
+			fx = -n.x / nl
+			fz = -n.z / nl
 	# grab
 	mode = &"hang"
 	mode_t = 0.0
@@ -1161,6 +1542,9 @@ func _try_ledge(dx: float, dz: float, mag: float) -> void:
 	vz = 0.0
 	vy = 0.0
 	jumping = false
+	hang_v = 0.0
+	hang_away = 0.0
+	yaw = atan2(fx, fz)
 	y = T - C.hang_drop
 	var s := 0.0
 	while s < 0.5 and not W.blocked(x + fx * 0.02, z + fz * 0.02, y, C.height, r, C.step_up):
@@ -1178,31 +1562,145 @@ func _try_ledge(dx: float, dz: float, mag: float) -> void:
 	events.append(&"ledge")
 
 
-func _ledge_step(dt: float) -> void:
+## Hanging: after the catch, push at the wall or press jump to pull up; push along it to shimmy hand over hand; crouch (or hold the stick away) to drop,
+## jump while pulling away to kick off backwards. (2026-11-22: was a catch and an automatic pull-up 0.22 s later, with no control. AI clones still do that.)
+## The pull-up itself, and played backwards from a ladder's head down onto its rungs.
+func _ledge_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	var C := Config
 	var L := ledge
 	mode_t += dt
 	if mode == &"hang":
-		if mode_t >= C.hang_time:
-			mode = &"pull"
-			mode_t = 0.0
+		if mode_t < C.hang_time:
+			return      # the catch
+		if is_ai_clone:
+			_start_pull()
+			return
+		var m: Inp.Stick = inp.move
+		var sy := sin(cam_yaw)
+		var cy := cos(cam_yaw)
+		var dx := sy * m.y + (-cy) * m.x
+		var dz := cy * m.y + sy * m.x
+		var toward := dx * L.fx + dz * L.fz
+		var side := dx * -L.fz + dz * L.fx          # + = his right
+		var b_jump: Inp.Btn = inp.btn(&"jump")
+		if b_jump.pressed:
+			if toward < -0.5:
+				_ledge_kick()
+			else:
+				_start_pull()
+			return
+		hang_away = hang_away + dt if toward < -0.6 else 0.0
+		if inp.btn(&"crouch").pressed or hang_away > 0.3:
+			_let_go()
+			x -= L.fx * 0.06
+			z -= L.fz * 0.06
+			events.append(&"ledge_drop")
+			return
+		if toward > 0.6 and absf(side) < toward:
+			_start_pull()
+			return
+		var tv := clampf(side * 1.25, -1.0, 1.0) * C.shimmy_speed if absf(side) > 0.3 else 0.0
+		hang_v += (tv - hang_v) * (1.0 - exp(-12.0 * dt))
+		if absf(hang_v) > 0.02:
+			_shimmy(hang_v * dt)
 		return
 	var t := clampf(mode_t / C.pull_time, 0.0, 1.0)
+	if L.rev:
+		t = 1.0 - t
+		yaw = U.damp_angle(yaw, atan2(L.fx, L.fz), 18.0, dt)
 	var up := U.ease_in_out(clampf(t / 0.65, 0.0, 1.0))
 	var fw := U.ease_in_out(clampf((t - 0.45) / 0.55, 0.0, 1.0))
-	var dist := C.radius + 0.15
+	var dist := L.fwd if L.fwd >= 0.0 else C.radius + 0.15
 	y = lerpf(L.y0, L.t, up)
 	x = L.x0 + L.fx * dist * fw
 	z = L.z0 + L.fz * dist * fw
-	if t >= 1.0:
-		mode = &"normal"
-		mode_t = 0.0
-		grounded = true
-		vy = 0.0
-		vx = 0.0
-		vz = 0.0
-		y = L.t
-		air_jump = false
-		land_t = 0.1
+	if mode_t < C.pull_time:
+		return
+	if L.rev:      # down onto the ladder's rungs
+		mode = &"ladder"
+		mode_t = 0.2
+		ladder = L.then
 		ledge = null
-		events.append(&"pullup")
+		lad_v = 0.0
+		y = L.y0
+		yaw = atan2(L.fx, L.fz)
+		return
+	mode = &"normal"
+	mode_t = 0.0
+	grounded = true
+	vy = 0.0
+	vx = 0.0
+	vz = 0.0
+	y = L.t
+	air_jump = false
+	land_t = 0.1
+	ledge = null
+	events.append(&"pullup")
+
+
+## from the hang: up and over, when there is room to stand on top
+func _start_pull() -> void:
+	var C := Config
+	var L := ledge
+	var d := C.radius + 0.15
+	if world.blocked(L.x0 + L.fx * d, L.z0 + L.fz * d, L.t, C.height, C.radius, 0.05):
+		return
+	mode = &"pull"
+	mode_t = 0.0
+	hang_v = 0.0
+
+
+## from the hang: jump back off the wall (a wall kick, so the double jump is still there)
+func _ledge_kick() -> void:
+	var C := Config
+	var L := ledge
+	_let_go()
+	x -= L.fx * 0.05
+	z -= L.fz * 0.05
+	yaw = atan2(-L.fx, -L.fz)
+	vx = -L.fx * 4.0
+	vz = -L.fz * 4.0
+	vy = C.jump_vel * C.ledge_hop
+	jumping = true
+	air_jump = true
+	last_jump = &"jump"
+	events.append(&"jump")
+
+
+## hand over hand along the lip by d (+ = his right). Stops where the lip ends under the leading hand, or a wall or a step in it blocks the body.
+func _shimmy(d: float) -> void:
+	var C := Config
+	var W := world
+	var L := ledge
+	var r := C.radius
+	var rx := -L.fz
+	var rz := L.fx
+	var nx := x + rx * d
+	var nz := z + rz * d
+	var lead := 0.3 if d > 0.0 else -0.3
+	var T := W.surface_in(nx + L.fx * (r + 0.3), nz + L.fz * (r + 0.3), L.t - 0.2, L.t + 0.2)
+	var tl := W.surface_in(nx + rx * lead + L.fx * (r + 0.3), nz + rz * lead + L.fz * (r + 0.3), L.t - 0.2, L.t + 0.2)
+	if T == -INF or tl == -INF:
+		hang_v = 0.0
+		return
+	var ny := T - C.hang_drop
+	if W.blocked(nx, nz, ny, C.height, r, C.step_up) or W.blocked(nx + L.fx * 0.6, nz + L.fz * 0.6, T, 0.5, 0.12, 0.05):
+		hang_v = 0.0      # something in the way of the body, or of the hands on top
+		return
+	x = nx
+	z = nz
+	y = ny
+	# keep to the wall where it steps back a little
+	var s := 0.0
+	while s < 0.12 and not W.blocked(x + L.fx * 0.02, z + L.fz * 0.02, y, C.height, r, C.step_up):
+		x += L.fx * 0.02
+		z += L.fz * 0.02
+		s += 0.02
+	L.t = T
+	L.x0 = x
+	L.z0 = z
+	L.y0 = y
+	var ph0 := hang_ph
+	hang_ph += d / 0.5        # one cycle = two hand moves of 0.25 m
+	if floori(hang_ph * 2.0) != floori(ph0 * 2.0):
+		events.append(&"shimmy")

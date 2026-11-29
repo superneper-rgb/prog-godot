@@ -59,7 +59,7 @@ const FOE_ACTIONS: Array = [
 
 const NPC_IDS: Array = [
 	["", "THE HUB AND DEV LEVEL"],
-	["shit-chan", ""], ["pale_punk", ""], ["gray_alien", ""], ["green_alien", ""], ["puppy", ""], ["winged", ""], ["cherub", ""], ["the_boss", ""], ["frug", ""], ["frug_suit", ""],
+	["lord_caliber", "Lord Caliber"], ["shit-chan", ""], ["pale_punk", ""], ["gray_alien", ""], ["green_alien", ""], ["puppy", ""], ["winged", ""], ["cherub", ""], ["the_boss", ""], ["frug", ""], ["frug_suit", ""],
 	["", "UNDERFOINT OUTCASTS"],
 	["outcast:stoker", "Stoker"], ["outcast:ragwoman", "Ragwoman"], ["outcast:listener", "Listener"], ["outcast:ticketman", "Ticket Man"], ["outcast:collector", "Collector"],
 ]

@@ -191,7 +191,8 @@ func tick(dt: float) -> void:
 				r.item_next = NONE
 				r.item_t = 0.0
 				if r == race.player_racer():
-					race.cue(SkyDriveFx.Cue.ITEM)
+					race.hold(SkyDriveFx.Hold.ROULETTE, false)
+					race.cue(SkyDriveFx.Cue.ROULETTE_SET)
 		if r.item != NONE:
 			r.item_t += dt
 			if r.brain != null and race.racing() and not r.car.wrecked:
@@ -257,7 +258,7 @@ func use(r: SkyRace.Racer) -> void:
 		OVERCHARGE:
 			r.over = OVER_TIME
 			r.meter = r.meter_max + 1.0
-			race.cue_near(SkyDriveFx.Cue.BOOST, r.car.pos)
+			race.cue_at(SkyDriveFx.Cue.OVERCHARGE, r.car.pos)
 			if is_me:
 				race.pop("OVERCHARGE", "", true)
 	r.item = NONE
@@ -285,7 +286,8 @@ func _boxes(dt: float) -> void:
 				r.item_next = _roll(r)
 				r.roulette = ROULETTE if r == race.player_racer() else 0.6
 				if r == race.player_racer():
-					race.cue(SkyDriveFx.Cue.TICK)
+					race.cue(SkyDriveFx.Cue.ITEM_BOX)
+					race.hold(SkyDriveFx.Hold.ROULETTE, true)
 			break
 
 
@@ -461,7 +463,7 @@ func _pulse(r: SkyRace.Racer) -> void:
 			ring.node.scale = Vector3.ONE
 			ring.node.show()
 			break
-	race.cue_near(SkyDriveFx.Cue.ZAP, centre)
+	race.cue_at(SkyDriveFx.Cue.PULSE, centre)
 	Game.fx.sparks(centre, 20, 12.0, up, 0xc89bff)
 	var hit := 0
 	for o: SkyRace.Racer in race.everyone:

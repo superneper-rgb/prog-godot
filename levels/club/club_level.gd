@@ -32,6 +32,8 @@ var _screen: ShaderMaterial = null
 var _crowd: ClubCrowd = null
 var _dress: ClubDressing = null
 var phone_guy: PhoneGuy = null      # Pauly, the green alien on the hallway payphone (until the talk with him is had)
+var lord_caliber: ClubLordCaliber = null      # Lord Caliber holding court from Club 9's VIP dais
+var _vip_loungers: ClubVipLoungers = null     # intergalactic goth chicks lounging on the VIP couches behind Lord Caliber
 const MUSIC_VOL := 0.11
 var cine: BarOrder = null      # ordering at the bar: the bartender brings the drinks pad over (core/view.gd reads it as the level's cutscene)
 
@@ -141,6 +143,12 @@ func build() -> void:
 		phone_guy = PhoneGuy.new()
 		add_child(phone_guy)
 		phone_guy.build(self)
+	lord_caliber = ClubLordCaliber.new()
+	add_child(lord_caliber)
+	lord_caliber.build(self)
+	_vip_loungers = ClubVipLoungers.new()
+	add_child(_vip_loungers)
+	_vip_loungers.build()
 
 
 ## LED wall behind the DJ: slow drifting bands in the club colours. The JS redraws a canvas about 8 times a second; this draws the same picture, on the same steps.
@@ -231,6 +239,10 @@ func tick(dt: float) -> void:
 		phone_guy.tick(_time, dt)
 		if _music != null:
 			_music.volume = MUSIC_VOL * (1.0 - 0.55 * phone_guy.hush())      # the music sits back while he can be heard
+	if lord_caliber != null:
+		lord_caliber.tick(_time, dt)
+	if _vip_loungers != null:
+		_vip_loungers.tick(_time, dt)
 	if talk:
 		Game.enemy_views.flush()      # (the frame's own upload is skipped while the game holds)
 	if cine != null:

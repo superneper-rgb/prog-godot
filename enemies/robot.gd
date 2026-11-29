@@ -7,6 +7,8 @@ extends Target
 ##   pursue/search lose the player -> search (red) -> return (green) -> idle
 ##   any state -> stagger (heavy hit, with immunity afterwards) -> pursue;  any state -> dead (respawns after Config.ai_respawn)
 ##
+## Where it goes while it fights is the squad's (enemies/robot_squad.gd, 2026-11-24): until then every robot walked straight at him and they came in single file.
+##
 ## Alerts: only a robot that takes DIRECT damage (lethal or not) broadcasts, once per bcast_cd, to living robots inside Config.ai_alert_radius.
 ## Robots that are alerted by an ally never broadcast again, so an alert can never chain across the map.
 ## Events pushed to combat.events: robot_hit, robot_die, robot_state, robot_atk, bolt, bolt_hit, ai_alert, bark, player_hit, player_die.
@@ -87,6 +89,31 @@ var was_hit := false
 var alert_why := ""
 var ledge_t := 0.0
 
+# its place in the squad (enemies/robot_squad.gd)
+var squad_ai := false                # the squad gives it its jobs: the plain robots (and what a level makes of them); the creatures that share this brain keep the straight chase
+var squad_bias := &""                # gun / push: the only job it ever gets
+var job := &""                       # gun / flank / push
+var job_time := 0.0
+var rest_t := 0.0                    # no push for it yet
+var swung := false                   # this push has had its swing
+var shoot_ring := 9.0                      # how far from him it likes to shoot from
+var has_spot := false                # a gun's spot
+var spot_x := 0.0
+var spot_y := 0.0
+var spot_z := 0.0
+var spot_t := 0.0                    # since it was chosen
+var spot_stay := 4.0
+var flank_a := 0.0                   # the bearing (from him) its way round ends at
+var push_off := 0.0                  # how far off the straight line a push comes in
+var goal_y := NAN                    # the height of what it walks to (a level's floor graph: levels/warehouse/wh_nav.gd)
+var hop_t := 0.0                    # a hit makes it hop aside
+var hop_cd := 0.0
+var hop_a := 0.0
+var _think_t := 0.0
+var _think_a := 0.0
+var _think_x := 0.0
+var _think_z := 0.0
+
 # optional in the JS (read with !!r.x or `!== false` there); plain fields here. Spawners and the other enemy kinds set them.
 var drone := false
 var no_respawn := false              # once killed it stays dead (dev console / DEV level spawns)
@@ -145,6 +172,7 @@ func _init(w: World, p_id: int, p_x: float, p_z: float, p_y: float, o: Dictionar
 	super(p_id, p_x, p_z, p_y, {"r": ai.r, "h": ai.h, "max": ai.hp, "hp": ai.hp, "ax": float(o.get("ax", 0.0)), "az": float(o.get("az", 0.0))})
 	robot = true
 	world = w
+	squad_ai = get_script() == Robot
 	owner = o.get("owner")
 	num = p_id + 1
 	hx = p_x
@@ -160,6 +188,8 @@ func _init(w: World, p_id: int, p_x: float, p_z: float, p_y: float, o: Dictionar
 	aggr = 0.45 + randf() * 0.55
 	orbit = 1.0 if randf() < 0.5 else -1.0
 	side = 1.0 if randf() < 0.5 else -1.0
+	shoot_ring = randf_range(7.0, 11.5)
+	_think_t = randf() * 0.1
 	reset(true)
 
 
@@ -220,11 +250,29 @@ func reset(first: bool) -> void:
 	respawn_t = 0.0
 	was_hit = false
 	alert_why = ""
+	take_job(&"")
+	rest_t = 0.0
+	hop_t = 0.0
+	hop_cd = 0.0
+
+
+## The squad's word: gun, flank, push, or nothing.
+func take_job(j: StringName) -> void:
+	job = j
+	job_time = 0.0
+	swung = false
+	has_spot = false
+	spot_t = 0.0
+	goal_y = NAN
+	if j == &"push":
+		push_off = randf_range(0.15, 0.75) * side
 
 
 func set_(s: StringName) -> void:
 	if state == s:
 		return
+	if s == &"idle" or s == &"return" or s == &"search" or s == &"dead":
+		take_job(&"")
 	prev = state
 	state = s
 	state_t = 0.0
@@ -301,6 +349,45 @@ func _steer(tx: float, tz: float) -> float:
 				side = -side
 				break
 	return a
+
+
+## _steer, thought over about ten times a second (with twenty of them after him it was half the frame) and bent away from the others
+func _heading(dt: float, tx: float, tz: float) -> float:
+	_think_t -= dt
+	if _think_t > 0.0 and unstick_t <= 0.0 and U.hyp(tx - _think_x, tz - _think_z) < 2.5:
+		return _think_a
+	_think_t = 0.085 + 0.03 * randf()
+	_think_x = tx
+	_think_z = tz
+	_think_a = _spread(_steer(tx, tz))
+	return _think_a
+
+
+func _spread(a: float) -> float:
+	if state != &"pursue" or unstick_t > 0.0 or E == null:
+		return a
+	var px := 0.0
+	var pz := 0.0
+	for o in E.robots:
+		if o == self or o.dead or o.drone or absf(o.y - y) > 1.1:
+			continue
+		var dx := x - o.x
+		var dz := z - o.z
+		var d := sqrt(dx * dx + dz * dz)
+		var rng := r + o.r + 2.0
+		if d >= rng:
+			continue
+		var w := 1.0 - d / rng
+		w *= w
+		var q := atan2(dx, dz) if d > 0.01 else num * 2.39996
+		px += sin(q) * w
+		pz += cos(q) * w
+	var l := sqrt(px * px + pz * pz)
+	if l < 1e-3:
+		return a
+	var k := 2.6 / maxf(1.0, l)
+	var q := atan2(sin(a) + px * k, cos(a) + pz * k)
+	return q if _clear(q, 0.85, ledge_safe) else a
 
 
 ## if the body ended up overlapping geometry (e.g. a step it stood on dropped away), slide it to the nearest free spot
@@ -435,6 +522,13 @@ func hurt(amount: float, from: Variant, kb: float, pt: Variant, kill: bool) -> v
 		return
 	kvx += hit_x * kb * 0.9
 	kvz += hit_z * kb * 0.9
+	if squad_ai and not pursue_hook.is_valid() and state == &"pursue" and hop_cd <= 0.0 and randf() < 0.55:      # it does not stand in the line of fire
+		hop_cd = randf_range(1.8, 3.4)
+		hop_a = atan2(hit_x, hit_z) + (PI * 0.5 if randf() < 0.5 else -PI * 0.5)
+		if not _clear(hop_a, 0.9, ledge_safe):
+			hop_a += PI
+		if _clear(hop_a, 0.9, ledge_safe):
+			hop_t = 0.36
 	poise += amount
 	if flinch_cd <= 0.0:
 		flinch_t = ai.flinch
@@ -489,6 +583,7 @@ func update(dt: float, en: Enemies, P: Player) -> void:
 	ally_cd = maxf(0.0, ally_cd - dt)
 	bark_cd = maxf(0.0, bark_cd - dt)
 	shot_cd = maxf(0.0, shot_cd - dt)
+	hop_cd = maxf(0.0, hop_cd - dt)
 	poise = maxf(0.0, poise - ai.poise_regen * dt)
 	if state == &"dead":
 		dead_t += dt
@@ -538,11 +633,15 @@ func update(dt: float, en: Enemies, P: Player) -> void:
 		&"pursue":
 			_pursue(dt, P, dx, dz, dist, saw)
 		&"windup":
-			_go(dt, 0.0, 0.0, true)
 			var mel := atk == &"melee"
 			var dur := ai.m_wind if mel else ai.s_wind
 			var u := minf(1.0, state_t / dur)
 			a_u = u
+			if squad_ai and not mel and u < 0.75 and not pursue_hook.is_valid():      # a squad's gun sidesteps while it takes aim, then plants its feet: the plant is the moment to move
+				var side_a := atan2(dx, dz) + (PI * 0.5 if num % 2 == 0 else -PI * 0.5)
+				_go(dt, side_a, ai.walk * 1.2, not _clear(side_a, 0.8, ledge_safe))
+			else:
+				_go(dt, 0.0, 0.0, true)
 			if u < (0.7 if mel else 0.78):
 				_face(dt, atan2(dx, dz), 3.2)                                   # tracks, then LOCKS so the player can dodge the telegraphed attack
 			if atk == &"shot":
@@ -638,9 +737,12 @@ func _pursue(dt: float, P: Player, dx: float, dz: float, dist: float, saw: bool)
 		if dist <= ai.reach + 0.5 and face_ok and E.slot_free(&"melee", self):
 			_begin(&"melee", dist)
 			return
-		if dist >= ai.s_min and dist <= ai.s_max and shot_cd <= 0.0 and face_ok and randf() < dt * 4.0 * aggr and E.slot_free(&"shot", self):
+		if dist >= ai.s_min and dist <= ai.s_max and shot_cd <= 0.0 and face_ok and (job != &"push" or dist > 9.0) and randf() < dt * 4.0 * aggr and E.slot_free(&"shot", self):
 			_begin(&"shot", dist)
 			return
+	if squad_ai:
+		_squad_move(dt, P, dx, dz, dist, saw)
+		return
 	# movement: close to melee range; hold a ring when the melee slots are taken; ranged robots keep coming but pause for a shot
 	var tx := k.x
 	var tz := k.z
@@ -660,9 +762,93 @@ func _pursue(dt: float, P: Player, dx: float, dz: float, dist: float, saw: bool)
 		_face(dt, face_a, 7.5)
 
 
+## The squad's jobs, walked (enemies/robot_squad.gd).
+func _squad_move(dt: float, P: Player, dx: float, dz: float, dist: float, saw: bool) -> void:
+	var kx := known.x
+	var kz := known.z
+	spot_t += dt
+	if hop_t > 0.0:
+		hop_t -= dt
+		_go(dt, hop_a, ai.run * 1.3, false)
+		_face(dt, atan2(dx, dz), 7.5)
+		return
+	var tx := kx
+	var tz := kz
+	var speed := ai.run
+	var still := false
+	var watch := saw                                                            # it keeps its eyes on him as it goes
+	goal_y = P.y
+	match job:
+		&"push":
+			speed = ai.run * RobotSquad.RUSH
+			if saw and dist < ai.reach * 0.75:                                  # never walk into the player
+				still = true
+			elif saw and dist < 4.2 and not E.slot_free(&"melee", self):        # melee slots full: circle at a distance instead of piling in
+				var a := atan2(x - P.x, z - P.z) + orbit * 0.9
+				tx = P.x + sin(a) * 3.6
+				tz = P.z + cos(a) * 3.6
+				speed = ai.walk * 1.6
+			elif dist > 3.0:                                                    # in on a curve of its own
+				var a := atan2(x - kx, z - kz) + (push_off + 0.16 * sin(t * 2.3 + num)) * clampf((dist - 3.0) / 6.0, 0.0, 1.0)
+				var rr := minf(dist * 0.5, 7.0)
+				tx = kx + sin(a) * rr
+				tz = kz + cos(a) * rr
+		&"flank":
+			var a := atan2(x - kx, z - kz)
+			var left := U.wrap_angle(flank_a - a)
+			if absf(left) < 0.4 or stuck_n >= 2:
+				take_job(&"push" if stuck_n < 2 and E.squad.pushing <= E.squad.push_max else &"gun")
+			else:
+				a += clampf(left, -0.65, 0.65)
+				var rr := clampf(dist, 6.5, 11.0)
+				tx = kx + sin(a) * rr
+				tz = kz + cos(a) * rr
+				speed = ai.run * 1.15
+				watch = saw and dist < 5.0
+		_:
+			if saw and dist < 3.6 and absf(P.y - y) < 1.5:                      # he is on top of it: it backs off
+				var dd := maxf(0.05, dist)
+				tx = x - dx / dd * 3.0 + dz / dd * orbit * 1.4
+				tz = z - dz / dd * 3.0 - dx / dd * orbit * 1.4
+				speed = ai.walk * 1.8
+				goal_y = y
+			else:
+				var pd := U.hyp(spot_x - kx, spot_z - kz)
+				if (not has_spot or spot_t > spot_stay or stuck_n >= 2 or (spot_t > 0.7 and (pd > 14.5 or pd < 3.8))) and E.squad.may_pick():
+					stuck_n = 0
+					if not E.squad.pick_spot(self, P):
+						has_spot = false
+						spot_t = 0.0
+				if has_spot:
+					var d := U.hyp(spot_x - x, spot_z - z)
+					if d > 0.8:
+						tx = spot_x
+						tz = spot_z
+						goal_y = spot_y
+						speed = ai.run if d > 2.2 else ai.walk * 1.6
+						watch = saw and d < 7.0
+					elif not saw and seen_t > 1.4:                              # nothing to see from here: closer
+						speed = ai.run
+					else:                                                       # shifts about on its spot
+						var dd := maxf(0.05, dist)
+						var s := 1.0 if sin(t * 1.3 + num * 1.7) > 0.0 else -1.0
+						tx = x + dz / dd * s * 1.5
+						tz = z - dx / dd * s * 1.5
+						goal_y = y
+						speed = ai.walk * 0.8
+						still = not _clear(atan2(tx - x, tz - z), 0.8, ledge_safe)
+	_go(dt, _heading(dt, tx, tz), speed, still)
+	if watch:
+		_face(dt, atan2(dx, dz), 7.5)
+	elif vx * vx + vz * vz > 0.09:
+		_face(dt, atan2(vx, vz), 7.5)
+
+
 func _begin(kind: StringName, _dist: float) -> void:
 	atk = kind
 	hit_done = false
+	if kind == &"melee":
+		swung = true
 	shot_done = false
 	slot = kind
 	a_u = 0.0
@@ -699,6 +885,8 @@ func _attack(dt: float, P: Player, dx: float, dz: float, dist: float) -> void:
 		_go(dt, 0.0, 0.0, true)
 		if not shot_done:                                                       # fire exactly one bolt
 			shot_done = true
+			if squad_ai and randf() < 0.65:                                     # ... and then somewhere else
+				spot_t = 1e3
 			var s := sin(yaw)
 			var c := cos(yaw)
 			var ox := x + s * 1.15 + c * 0.5

@@ -62,7 +62,7 @@ func build() -> void:
 		var s := solid(int(p.solid))
 		transfer_pads.append({"x": s.cx, "y": s.top, "z": s.cz, "hx": s.hx, "hz": s.hz, "checkpoint": p.get("checkpoint", false), "name": p.name})
 	world.fall_reset_y = -40.0
-	nav = WhNav.new(world)
+	nav = WhNav.new(world, DIR + id + "/")      # (cached on disk after the first build: levels/warehouse/wh_nav.gd)
 	var crates: Array[World.Solid] = []
 	for i: int in WhData.BOSS_CRATES:
 		crates.append(solid(i))

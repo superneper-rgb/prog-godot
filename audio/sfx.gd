@@ -6,10 +6,12 @@ extends Node
 ## ENGINE DIFFERENCE: the JS builds a filter + panner per sound; Godot routes a stream to one bus, so spatial sounds take one of SPATIAL_VOICES pooled voices, each with its own bus, created once at boot.
 
 const BANK: Dictionary = SfxBank.BANK
+const SfxFight := preload("res://audio/sfx_fight.gd")
 var play_from: Player = null      # while an AI clone's events play, plain sounds come from him (JS clone.spatialSfx)
 const SYNTH := "res://assets/sfx/synth/"
 const SPATIAL_VOICES := 32         # voices with their own pan + low-pass bus; the one ending soonest is stolen when they run out (the JS has no limit, its fights peak around 15)
 const VOICE_BUSES := [&"SFX", &"Voice"]
+const WARM_AHEAD := 6              # takes asked for at once in the background. Few on purpose: a sound played while its take is queued waits for the ones before it, and the one worker that loads them is no faster for a longer queue
 const UI_SOUNDS := {"wheelOpen": "open", "wheelClose": "close", "tick": "nav", "vendOpen": "open", "vendClose": "close", "vendNav": "nav", "vendBuy": "buy", "vendDeny": "deny", "vendInfo": "confirm", "uiMove": "nav", "uiConfirm": "confirm", "uiBack": "close"}
 const EQUIP_HEAVY: Array[float] = [0.1, 0.2, 0.3, 0.4, 0.5, 0.7, 0.8, 0.9, 1.0]
 const SPLASH_K: Array[float] = [0.15, 0.3, 0.5, 0.75, 1.0]
@@ -183,7 +185,12 @@ func _ready() -> void:
 			a.append(float(key.substr(key.find("wind-") + 5)))
 			_winds[kind] = a
 	enemy_audio = RobotAudio.new(self)
-	_warm_keys = BANK.keys()
+	var late: Array = []
+	for key: String in BANK:          # (taken from the back: the fight sounds are on their way since the game started, what is never in a fight comes last)
+		if SfxFight.is_fight(key) and not SfxFight.asked.is_empty():
+			continue
+		(late if SfxFight.is_last(key) else _warm_keys).append(key)
+	_warm_keys = late + _warm_keys
 
 
 func _polyphonic(bus: StringName) -> AudioStreamPlaybackPolyphonic:
@@ -208,7 +215,8 @@ func _plain_player(bus: StringName) -> AudioStreamPlayer:
 func _warm_tick() -> void:
 	if _warm_keys.is_empty() and _warm_wait.is_empty():
 		return
-	while _warm_wait.size() < 32 and not _warm_keys.is_empty():
+	# (2026-11-22) no new batch while a level's scene loads on the same worker threads: queued behind these takes, the hub's took 32 s after boot instead of 3
+	while _warm_wait.size() < WARM_AHEAD and not _warm_keys.is_empty() and Game.scene_pending == "":
 		var key: String = _warm_keys.pop_back()
 		if _streams.has(key):
 			continue
@@ -227,6 +235,20 @@ func _warm_tick() -> void:
 		_warm_wait.remove_at(i)
 	if _warm_keys.is_empty() and _warm_wait.is_empty():
 		warmed = true
+
+
+## The fight sounds (audio/sfx_fight.gd) in memory: enter_level waits for this at the end of the first level's loading. They were asked for when the game started, so as a rule they are there.
+func fight_ready() -> void:
+	if SfxFight.asked.is_empty():
+		return
+	while SfxFight.busy():
+		await get_tree().process_frame
+	for key: String in BANK:
+		if SfxFight.is_fight(key):
+			_takes(key)
+	for p in SfxFight.asked:
+		ResourceLoader.load_threaded_get(p)      # (ends the request; _streams holds the take)
+	SfxFight.asked.clear()
 
 
 ## Load every rendered take now (a test, or a level that wants a prefix ready before it starts).
@@ -377,7 +399,7 @@ func _fire(key: String, gain: float, pitch: float, bus: BusInfo, tag: int, voice
 
 ## Start one stream: dry voice + send voice. JS _out: send = wet * min(1, 2 k) in the world (no distance filter on the tail), wet at full level otherwise.
 func _start(st: AudioStream, g: float, p: float, send: float, bus: BusInfo, tag := -1, voice := false) -> SpatialVoice:
-	if g <= 0.0:
+	if g <= 0.0 or st == null or st.get_length() <= 0.0:      # (2026-11-28: an empty clip, a header with no samples, crashed the mixer mid-cutscene: skip it)
 		return null
 	var v: SpatialVoice = null
 	if bus == null:

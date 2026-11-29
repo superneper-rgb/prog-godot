@@ -20,6 +20,7 @@ const WEAPON_BLURB := {
 	"yoke": "Hold to gather rubble into a stone, release to sling it. The landing collapses into a gravity well that drags enemies in.",
 	"bellows": "A brass-lunged horn cannon. One sonic blast pierces everything in a widening lane, hits hard and throws enemies out to either side, parting the crowd. Only two rounds a mag.",
 	"arc": "A pylon that throws a glowing beam of lightning over a short range, then chains to two more enemies nearby. Hold to fire until the charge runs dry; it recharges itself.",
+	"melee_combo": "A sword with a segmented edge: on every strike its plates throw forward along a lit core and the blade nearly doubles its reach. Three hits: two quick slashes and a big cleave. It picks the nearest enemy in front of you and closes the gap. No ammo, ever. (Working name.)",
 	"flail": "A grumpy spiked ball on a chain, from DreadZone surplus. Hold it low and drag it; press to haul it overhead and slam it down in front of you. Short reach, heavy hit, and everything near the impact gets the blast. Twenty swings, then find an ammo pod. Flyers can dodge it.",
 }
 const GUNSHOP_ART := {"url": "res://assets/ui/fointnneon-2400.png", "hole": {"x1": 0.1412, "y1": 0.2628, "x2": 0.8783, "y2": 0.8209}, "ratio": 2400.0 / 1480.0, "design_h": 540.0, "neon_region": {"x1": 0.09, "y1": 0.03, "x2": 0.62, "y2": 0.25}, "neon_white": true}
@@ -231,7 +232,7 @@ func draw_main(p: MenuPage, R: Rect2) -> void:
 		var amm := "%d / %d" % [have, w.max] if own else "— / %d" % w.max
 		p.tx(mid, bl, amm, f_b, th("good") if own and room <= 0 else th("ink"), p._f700, 0.06, "c")
 		if not p.tiny:
-			p.tx(x + dx + cw - 12.0, bl, "SELF-CHARGING" if w.energy else "$%s / RD" % str(P.rd), f_a, th("ink2"), p._f700, 0.24, "r")
+			p.tx(x + dx + cw - 12.0, bl, "SELF-CHARGING" if w.energy else ("NO AMMO NEEDED" if w.special == "blade" else "$%s / RD" % str(P.rd)), f_a, th("ink2"), p._f700, 0.24, "r")
 	y += ah + 4.0 * U_
 	p.ga = old_ga
 	# acts

@@ -22,6 +22,7 @@ func build() -> void:
 ## JS LV.cityAmbience, LV.storm: the street's ambient sound plays here, and which rain.
 var city_ambience := false
 var storm := false
+var hush := false      # the street's sound cut dead while true (a cutscene's silent beat); dies with the level, so it never outlives it
 
 
 ## The player has been placed.

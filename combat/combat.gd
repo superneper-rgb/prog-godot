@@ -186,6 +186,7 @@ class WorldHit:
 
 var world: World
 var cur := -1                       # -1 fists
+var prev := -2                      # the weapon held before this one (-1 fists, -2 none yet): a tap of Y swaps back to it
 var fire_punch_off := false         # (KAME LAB: fire never throws the unarmed punch)
 var punch_off := false              # (KAME LAB: no punching mid-move)
 var ammo := PackedFloat64Array()    # rounds in the current mag (the Electranator's charge is fractional)
@@ -230,6 +231,7 @@ var pickups: Array[Pickup] = []
 var clerk: Target = null
 var enemies: Enemies                # JS Enemies (enemies/enemies.gd)
 var flail: FlailSim                 # SCORPION FLAIL swing
+var blade := BladeSim.new()         # the sword's 3-hit combo (combat/blade_sim.gd)
 var build: Builds.Build = null      # the character when it is not the one being played (JS this.build || CHAR): an AI ally
 
 # hooks a level / vehicle system sets (JS this.onShatter and friends); empty = not there
@@ -319,11 +321,12 @@ static func _hyp3(x: float, y: float, z: float) -> float:
 ## empty the wheel and fill it from a list of weapon indexes, each with full ammo (at start, and whenever a level is entered)
 func load_slots(list: Array) -> void:
 	cur = -1
+	prev = -2
 	slots.fill(null)
 	owned.clear()
 	ammo.fill(0.0)
 	reserve.fill(0.0)
-	var fill_at := 0                                     # older saves had up to 10 weapons: keep the first WHEEL_WEAPONS of them, packed into the free slots
+	var fill_at := 0                                     # keep the first WHEEL_WEAPONS of the list, packed into the free slots
 	for k: int in list:
 		if k >= 0 and k < Weapons.WEAPONS.size() and fill_at < slots.size() and not owned.has(k):
 			var w := Weapons.WEAPONS[k]
@@ -469,6 +472,7 @@ func reset_for_level(W: World) -> void:
 	yoke.holding = false
 	yoke.charge = 0.0
 	flail.reset()
+	blade.reset()
 	_build_range()
 
 
@@ -484,6 +488,8 @@ func equip(i: int) -> void:
 	yoke.charge = 0.0
 	_arc_off()
 	flail.reset()
+	blade.reset()
+	prev = cur
 	cur = i
 	cool = 0.22
 	buffer = 0.0
@@ -491,6 +497,20 @@ func equip(i: int) -> void:
 	punch.stage = 0
 	punch.queued = false
 	events.append({"t": "equip", "i": i})
+
+
+## Tap of Y: swap between what is in hand and the weapon before it. With no earlier weapon, armed goes to fists and unarmed draws the first weapon carried.
+func swap_last() -> void:
+	var to := prev
+	if to == -2 or (to >= 0 and not owned.has(to)):
+		to = -1
+		if cur < 0:
+			for s: Variant in slots:
+				if s != null:
+					to = int(s)
+					break
+	if to != cur:
+		equip(to)
 
 
 var weapon: Weapons.Def:
@@ -539,6 +559,8 @@ func remove(i: int) -> Variant:
 		equip(-1)
 	slots[s] = null
 	owned.erase(i)
+	if prev == i:
+		prev = -2
 	var r := {"ammo": ammo[i], "reserve": reserve[i]}
 	ammo[i] = 0.0
 	reserve[i] = 0.0
@@ -783,6 +805,11 @@ func damage(T: Target, amount: float, from: Variant, kb: float = 0.0, pt: Varian
 		return actor_damage.call(T, amount, from) if actor_damage.is_valid() else null
 	if T.dead:
 		return null
+	if bool(T.data.get("impervious", false)):
+		var cb: Variant = T.data.get("on_hit", null)
+		if cb is Callable and (cb as Callable).is_valid():
+			(cb as Callable).call(pt, from, amount)
+		return null
 	if melee and T.frozen_t > 0.0 and on_shatter.is_valid():    # FROST: a punch / hammer fist breaks a frozen enemy (powers/frost.js)
 		amount = maxf(amount, T.hp + 1.0)
 		on_shatter.call(T)
@@ -958,6 +985,7 @@ func update(dt: float, P: Player, cam: CameraRig, dead_input: bool = false) -> v
 	_gadget_physics(dt, P)
 	var actor_build: Builds.Build = build if build != null else Builds.character_build(Game.char_pick)
 	flail.step(dt, P, weapon, actor_build)
+	blade.step(dt, self, P, weapon, actor_build, inp, cam.yaw, b_fire.pressed or b_attack.pressed)
 	P.invuln = maxf(0.0, P.invuln - dt)
 	if P.dead:                                        # down: no aiming / firing / reloading until the respawn
 		P.dead_t += dt
@@ -1104,6 +1132,13 @@ func update(dt: float, P: Player, cam: CameraRig, dead_input: bool = false) -> v
 		yoke.holding = false
 		yoke.charge = 0.0
 		_arc_off()
+	elif w != null and w.special == "blade":     # the sword: BladeSim (stepped above) does the swinging; no aim, no reload
+		P.aiming = false
+		P.punching = false
+		P.punch_face = null
+		punch.stage = 0
+		buffer = 0.0
+		rl = null
 	elif w != null:
 		P.aiming = (b_fire.held or aim_t > 0.0 or P.ads) and P.mode == &"normal" and not sl
 		P.punching = false

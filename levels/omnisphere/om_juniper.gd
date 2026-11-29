@@ -77,6 +77,7 @@ class Arm:
 	var e := 0.0
 	var free := 0.0
 	var slam_t := 0.0
+	var cast_t := 0.0
 	var jerk := 0.0
 	var dq := Quaternion.IDENTITY
 	var f_t := 0.0
@@ -504,6 +505,13 @@ func slam(i: int) -> void:
 		A.slam_t = 1.0
 
 
+## a freed arm throws a bolt (new, 2026-11-20: om_ally.gd draws it from the hand a third of a second in): wound back, then whipped forward and up
+func cast(i: int) -> void:
+	var A := arms[i]
+	if A.free > 0.0:
+		A.cast_t = 1.0
+
+
 func tear_hoses() -> void:
 	for h in hoses:
 		h.off = true
@@ -657,6 +665,7 @@ func reset() -> void:
 	for A in arms:
 		A.free = 0.0
 		A.slam_t = 0.0
+		A.cast_t = 0.0
 		A.jerk = 0.0
 		A.flex = 0.0
 		A.av = 0.0
@@ -1277,6 +1286,12 @@ func update(dt: float) -> void:
 			A.slam_t = maxf(0.0, A.slam_t - dt * 1.6)
 			var u := 1.0 - A.slam_t
 			D = Quaternion(X, -sin(minf(1.0, u * 1.6) * PI) * 1.1) * D
+		if A.cast_t > 0.0:      # a thrown bolt: the wall punch's swing, on one arm
+			A.cast_t = maxf(0.0, A.cast_t - dt * 1.7)
+			var u := 1.0 - A.cast_t
+			var k := -sin(u / .3 * PI / 2.0) * .45 if u < .3 else sin((u - .3) / .7 * PI)
+			D = Quaternion(X, -k * (1.5 if A.upper else .9)) * D
+			D = Quaternion(Z, A.s * k * .4) * D
 		if roar != 0.0:      # the roar: arms flung up and out
 			D = Quaternion(Z, A.s * roar * (1.3 if A.upper else .5)) * D
 		if sweep != 0.0 and A.upper:      # the top arms sweep the frame apart

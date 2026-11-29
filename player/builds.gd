@@ -113,7 +113,7 @@ static func _make_prog_v1_holds() -> Dictionary:
 
 static func _make_prog_holds() -> Dictionary:
 	return {
-		"smg": _prog_hold(Vector3(0.04, 0.0, -0.02), 0.3, Vector3(0.08, 0.12, -0.025), 0.78),
+		"smg": _prog_hold(Vector3(0.04, 0.0, -0.02), 0.3, Vector3(0.18, 0.12, 0.075), 0.48),      # (2026-11-22: low was (0.08, 0.12, -0.025), yaw 0.78: the stubby Swarm sat in at his right, and his left forearm ran through his belly to its grip; 10 cm out and in, 0.3 rad less across him)
 		"rifle": _prog_hold(Vector3(-0.04, 0.0, -0.1), 0.75, Vector3(0.08, 0.04, -0.025), 1.0),
 		"shotgun": _prog_hold(Vector3(-0.04, 0.0, -0.02), 0.75, Vector3(0.0, 0.04, -0.025), 1.2),
 		"sniper": _prog_hold(Vector3(-0.04, 0.0, -0.28), 0.75, Vector3(0.08, 0.12, -0.025), 0.78),
@@ -255,6 +255,7 @@ static func _make_flip_hold() -> Dictionary:
 		"arc": rifle,
 		"bellows": rifle,
 		"flail": deagle,
+		"melee_combo": deagle,
 		"pistol": deagle,
 		"legacy_smg": smg,
 		"dual_silenced": deagle,

@@ -31,9 +31,23 @@ func _init(p_v: AnimViewer, p_id: String) -> void:
 		if inst.alien != null:
 			inst.alien.place(0.0, 0.0, 0.0, 0.0)
 	_list = _make_list()
-	set_action("idle")
+	set_action("power" if root is LordCaliberBody else "idle")
 
 func _make_list() -> Array:
+	if root is LordCaliberBody:
+		return [
+			["power", "Power Stance (Aura)"],
+			["lounge", "Lounge (Cigar)"],
+			["idle", "Idle (Relaxed)"],
+			["walk", "Walk Swagger"],
+			["run", "Run (Cape Flow)"],
+			["talk", "Talk (Jaw + Teeth + Gestures)"],
+			["taunt", "Power Up (Overhead + Cape)"],
+			["wrestle_flip", "Wrestling Flip"],
+			["blink_half", "Blink 50% (Hold)"],
+			["blink_full", "Blink 100% (Hold)"],
+			["jaw_open", "Jaw Open (Teeth Check)"],
+		]
 	var l: Array = [["idle", "Idle"]]
 	if inst != null and inst.has_move:
 		l.append(["walk", "Walk"])
@@ -52,6 +66,18 @@ func actions() -> Array:
 
 func set_action(a: String) -> void:
 	action = a
+	if root is LordCaliberBody:
+		var lc := root as LordCaliberBody
+		lc.speed = 1.4 if a == "walk" else (3.6 if a == "run" else 0.0)
+		lc.talking = (a == "talk")
+		lc.jaw_override = 0.92 if a == "jaw_open" else -1.0
+		lc.blink_override = 0.55 if a == "blink_half" else (1.0 if a == "blink_full" else -1.0)
+		lc.aura = 0.75 if a == "power" else (1.15 if a == "taunt" else (0.35 if a == "wrestle_flip" else 0.0))
+		lc.mood = &"angry" if a in ["taunt", "jaw_open"] else &"smug"
+		lc.stance = StringName(a) if a in ["idle", "power", "lounge", "taunt", "wrestle_flip"] else &"power"
+		if a == "taunt" and lc.cape != null:
+			lc.cape.kick(Vector3(0.0, 2.2, 0.0))
+		return
 	if inst != null and inst.has_move:
 		inst.set_move(0.0 if a == "idle" or a == "talk" else (1.4 if a == "walk" else 4.5))
 	if inst != null and inst.alien != null:

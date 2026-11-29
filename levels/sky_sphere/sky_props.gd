@@ -51,8 +51,9 @@ func build(course: SkyCourse) -> void:
 			piece.slot = _counts[piece.kind]
 			_counts[piece.kind] += 1
 			pieces.append(piece)
-	_mm.append(_batch(_barrel_mesh(), _paint(Color("ff8a1e")), _counts[BARREL]))
-	_mm.append(_batch(_block_mesh(), _paint(Color("d8dde6")), _counts[BLOCK]))
+	# cyan and pale violet: things worth hitting are the windows' colours, danger is red (they were orange and grey)
+	_mm.append(_batch(_barrel_mesh(), _paint(Color(0.2, 0.75, 0.95)), _counts[BARREL]))
+	_mm.append(_batch(_block_mesh(), _paint(Color(0.62, 0.58, 0.85)), _counts[BLOCK]))
 	reset()
 
 

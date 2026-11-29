@@ -144,6 +144,8 @@ class Info:
 	var anim: Anim = null       # the model's own animation (JS tick / post / resync)
 	var pose: Callable          # melee models (the flail) place the whole hold themselves: (wv, c, dt, animator)
 	var torso: Callable         # melee models twist and fold the body into the swing: (animator, w)
+	var pole_r := Vector3.ZERO  # melee: the right elbow's pole (world) this frame, set by pose; ZERO = the usual one
+	var melee_clear := 0.0      # melee: how much the arms keep out of the torso in the swing (pose sets it; otherwise only the reload's)
 	var display: Node3D = null
 
 
@@ -641,9 +643,11 @@ class AnimFlail extends Anim:
 				_plant_leg(an, sides[i], w_target.lerp(ankle, 1.0 - pw))
 		var th := F.th
 		var S := 1.15
-		var psi := 0.0                                   # hand and head stay in a vertical plane while the body twists underneath
-		var cp := 1.0
-		var sp := 0.0
+		# Oblique right-side whip arc: arm sweeps wide out to the character's right (-X) during coil/accel, then drives straight down into the center slam
+		var flare := sin(clampf((F.elapsed - 0.03) / 0.37, 0.0, 1.0) * PI)
+		var psi := -0.32 * flare * pw
+		var cp := cos(psi)
+		var sp := sin(psi)
 		var cx := c.x - 0.3
 		var cy := c.y - 0.46
 		var cz := c.z + 0.24
@@ -656,7 +660,7 @@ class AnimFlail extends Anim:
 		# 45 degree elbow in the coil, nearly straight through the downward drive.
 		var extension := lerpf(cos(PI / 8.0), 0.99, FlailSim.sm((F.elapsed - 0.4) / 0.05))
 		var rh := reach * extension
-		var hx := cx + (shoulder.x + rh * sin(th) * sp - cx) * pw
+		var hx := cx + (shoulder.x - 0.28 * flare - cx) * pw
 		var hy := cy + (shoulder.y + rh * cos(th) - cy) * pw
 		var hz := cz + (shoulder.z + rh * sin(th) * cp - cz) * pw
 		var angle := th - PI / 2.0
@@ -679,21 +683,22 @@ class AnimFlail extends Anim:
 		var pel := an.pose[Animator.PELVIS]
 		pel.y = lerpf(pel.y, hip, stance)
 		an.pose[Animator.PELVIS] = pel
-		an._add(Animator.SPINE1, ln * 0.3, tw * 0.65, 0.0)
-		an._add(Animator.SPINE2, ln * 0.7, tw * 0.85, 0.0)
-		an._add(Animator.CHEST, ln, tw, 0.0)
-		an._add(Animator.HEAD, -ln * 0.3, -tw * 0.2, 0.0)
-		an._add(Animator.CLAVICLE_R, 0.0, -0.18 * stance, 0.0)
-		an._add(Animator.UPPER_ARM_L, -0.35 * stance + F.settle * 0.12, 0.0, 0.85 * stance)
-		an._add(Animator.FOREARM_L, -0.55 * stance, 0.0, -0.2 * stance)
-		# Rear foot steps back and plants before the coil finishes. Load that knee, then push off it into the slam.
 		var t := F.elapsed
 		var leg_k := (B.l1 + B.l2) / 0.65
 		var step := clampf((t - 0.015) / 0.145, 0.0, 1.0)
 		var load := FlailSim.sm(t / F.wind) * (1.0 - FlailSim.sm((t - F.wind) / 0.14))
 		var drive := FlailSim.sm((t - F.wind) / 0.15)
 		var toe_off := drive * (1.0 - FlailSim.sm((t - 0.39) / 0.06))
-		var hip_z := (-0.16 * load + 0.18 * drive) * leg_k
+		# Lateral torso roll into the right-side coil and out into the follow-through, plus wide left-arm counterbalance
+		var roll := (-0.16 * load + 0.12 * drive) * stance
+		an._add(Animator.SPINE1, ln * 0.3, tw * 0.65, roll * 0.4)
+		an._add(Animator.SPINE2, ln * 0.7, tw * 0.85, roll * 0.6)
+		an._add(Animator.CHEST, ln, tw, roll)
+		an._add(Animator.HEAD, -ln * 0.32, -tw * 0.25, -roll * 0.5)
+		an._add(Animator.CLAVICLE_R, 0.0, -0.24 * stance, 0.0)
+		an._add(Animator.UPPER_ARM_L, (-0.45 * load + 0.32 * drive) * stance + F.settle * 0.14, 0.0, 1.18 * stance)
+		an._add(Animator.FOREARM_L, -0.45 * stance, 0.0, -0.15 * stance)
+		var hip_z := (-0.18 * load + 0.20 * drive) * leg_k
 		var lead_z := 0.14 * leg_k
 		var rear_z := -0.34 * leg_k * FlailSim.sm(step)
 		var rear_lift := (0.10 * sin(PI * step) + 0.045 * toe_off) * leg_k
@@ -730,6 +735,217 @@ class AnimFlail extends Anim:
 			an.hair.kick(F.settle * 0.03)
 
 
+## THE SWORD (working id "melee_combo"; combat/blade_sim.gd): the hold follows BladeSim.POSE (the same pose its hit test uses), the edge plates throw forward along the
+## glowing core at each strike, and the blade leaves a short smear. Built in code (a placeholder until the real model): +Z along the blade, -Y the cutting edge.
+class AnimBlade extends Anim:
+	const GAP := 0.08              # how far apart the plates throw at full extension (model units)
+	const TIP_Z := 0.75            # the tip, plates closed
+	const CORE_GROW := 0.714       # the core stretches with them
+	const LIFE := 0.09             # smear lifetime (s)
+	var g: Node3D
+	var plates: Array[Node3D] = []
+	var plate_rest := PackedVector3Array()
+	var core: Node3D
+	var core_z0 := 0.0
+	var core_len := 0.56
+	var core_mat: StandardMaterial3D
+	var grip := Vector3(0.0, 0.0, -0.1)
+	var trail: ImmediateMesh
+	var trail_mi: MeshInstance3D
+	var pts: Array = []            # [blade root, tip, time] (world)
+	var clock := 0.0
+	var hy := 0.0                  # the head's turn against the chest in a swing (deg), eased
+	var feet := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])     # the standing ankles (actor space) [L, R]
+	var measured := 0              # the animator whose body POSE was measured on (instance id)
+	const HITS_DIR: Array[float] = [1.0, -1.0, -1.0]      # which way each hit's edge leads (BladeSim.Hit.dir)
+
+	## after the hold is posed (pose_parts): plates, core glow, smear
+	func tick(wv: WeaponView) -> void:
+		var V := BladeSim.POSE
+		var e := V.ext if V.on else 0.0
+		for i in plates.size():
+			plates[i].position = plate_rest[i] + Vector3(0.0, -0.004 * e * float(i) / 5.0, GAP * float(i) * e)
+		core.scale = Vector3(1.0, 1.0, 1.0 + CORE_GROW * e)
+		core.position.z = core_z0 + 0.5 * core_len * CORE_GROW * e
+		core_mat.emission_energy_multiplier = 1.4 + 4.0 * e
+		clock += wv.dt_or_default()
+		while not pts.is_empty() and clock - float(pts[0][2]) > LIFE:
+			pts.pop_front()
+		if V.on and V.weight > 0.5 and e > 0.25:
+			pts.append([g.to_global(Vector3(0.0, 0.0, 0.12)), g.to_global(Vector3(0.0, 0.0, TIP_Z + GAP * 5.0 * e)), clock])
+			if pts.size() > 12:
+				pts.pop_front()
+		trail.clear_surfaces()
+		trail_mi.visible = pts.size() > 1
+		if not trail_mi.visible:
+			return
+		trail_mi.global_transform = Transform3D.IDENTITY
+		trail.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		for p: Array in pts:
+			var al := clampf(1.0 - (clock - float(p[2])) / LIFE, 0.0, 1.0)
+			trail.surface_set_color(Color(1.0, 1.0, 1.0, al))
+			trail.surface_set_uv(Vector2(0.0, 0.0))
+			trail.surface_add_vertex(p[0])
+			trail.surface_set_color(Color(1.0, 1.0, 1.0, al))
+			trail.surface_set_uv(Vector2(0.0, 1.0))
+			trail.surface_add_vertex(p[1])
+		trail.surface_end()
+
+	## the whole hold. Out of a swing: a low guard at the right hip, blade forward and down. In a swing (BladeSim.POSE, blended in by its weight) the body is posed
+	## first (_body: hips, spine, head, feet, free arm), then the sword hangs off the real right shoulder in the turned chest's frame, so the arm reaching for it
+	## never crosses the chest; the arm IK then takes the grip (with the body clearance on and the elbow hanging from the chest, see Animator._weapon).
+	func pose(wv: WeaponView, c: Vector3, dt: float, an: Animator) -> void:
+		var V := BladeSim.POSE
+		if an.get_instance_id() != measured or V.body_id != an.B.id:
+			_measure(an)
+		var pw := V.weight * an.w_arm if V.on else 0.0
+		var hand := c + Vector3(-0.24, -0.5, 0.14)
+		var dir := Vector3(-0.2, -0.45, 0.87).normalized()
+		var edge := Vector3(0.0, -0.87, -0.45)
+		var info := wv.info
+		info.pole_r = Vector3.ZERO
+		if pw > 0.001:
+			var qc := _body(an, V, pw, dt)
+			var ch := V.ch
+			var A := an.actor
+			var sh_r := A.to_local(an.bone_world_pos(an.by_key[&"upper_armR"].bone))
+			var sw := sh_r + qc * (BladeSim.arm_point(ch[BladeSim.C_HAND_A], ch[BladeSim.C_HAND_R], ch[BladeSim.C_HAND_H]) * V.arm)
+			var ba := deg_to_rad(ch[BladeSim.C_BLADE_A])
+			var bp := deg_to_rad(ch[BladeSim.C_BLADE_P])
+			var sd: float = HITS_DIR[clampi(V.stage, 1, 3) - 1]
+			hand = hand.lerp(sw, pw)
+			dir = dir.lerp(qc * Vector3(sin(ba) * cos(bp), sin(bp), cos(ba) * cos(bp)), pw).normalized()
+			edge = edge.lerp(qc * Vector3(cos(ba) * sd, 0.0, -sin(ba) * sd), pw)
+			info.pole_r = A.global_basis.get_rotation_quaternion() * (qc * Vector3(-0.6, -1.0, -0.25)).normalized()
+		else:
+			hy = 0.0
+		# the hand never in the body, in the guard or in a swing, whatever the keys say (a wide body like Tommy's had the guard inside his belly), and the arm keeps clear too
+		info.melee_clear = 1.0
+		var clr := (an.body.r_f * 1.4 if an.body != null else 0.09) * an._ascale
+		if an._body_push(an.actor.to_global(hand), clr) > 0.0:
+			hand = an.actor.to_local(an._pushed)
+		var y := -(edge - dir * edge.dot(dir))
+		y = y.normalized() if y.length_squared() > 1e-6 else Vector3.UP
+		var q := Basis(y.cross(dir), y, dir).get_rotation_quaternion()
+		wv.group.quaternion = q
+		wv.group.position = hand - q * (grip * wv.group.scale.x)
+
+	## The body for the swing, on the skeleton the layers have posed (weighted by pw): the pelvis turns, the spine takes the rest of the chest's turn, fold and
+	## roll in three equal parts, the head stays upright and turns back toward his facing (eased, so it whips round with the spin), the feet go to the swing's
+	## stance (two-bone leg IK, knees over the toes), and the free arm swings out for balance. Returns the chest's turn (actor space) the sword is keyed in.
+	func _body(an: Animator, V: BladeSim.Pose, pw: float, dt: float) -> Quaternion:
+		var ch := V.ch
+		var A := an.actor
+		var qa := A.global_basis.get_rotation_quaternion()
+		var I := Quaternion.IDENTITY
+		var keys: Array[StringName] = [&"footL", &"footR"]
+		var foot_q: Array[Quaternion] = []
+		for k: StringName in keys:
+			foot_q.append(an.bone_world_quat(an.by_key[k].bone))
+		var lean := deg_to_rad(ch[BladeSim.C_LEAN])
+		var qp := I.slerp(Quaternion(Vector3.UP, deg_to_rad(ch[BladeSim.C_HIPS])) * Quaternion(Vector3.RIGHT, lean * 0.3), pw)
+		var qc := I.slerp(Quaternion(BladeSim.chest_basis(ch)), pw)
+		_spin(an, &"pelvis", qa, qp)
+		var q3 := I.slerp(qc * qp.inverse(), 1.0 / 3.0)
+		for k: StringName in [&"spine1", &"spine2", &"chest"]:
+			_spin(an, k, qa, q3)
+		var body_yaw := wrapf(ch[BladeSim.C_BODY], -180.0, 180.0) * pw     # (wrapped before the weight: after the spin he is a whole turn on)
+		var want := clampf(wrapf(-body_yaw, -180.0, 180.0), -95.0, 95.0)
+		hy += (want - hy) * minf(1.0, dt * 22.0)
+		var qh := I.slerp(Quaternion(Vector3.UP, deg_to_rad(body_yaw + hy)) * Quaternion(Vector3.RIGHT, lean * 0.3 * pw) * qc.inverse(), 0.5)
+		_spin(an, &"neck", qa, qh)
+		_spin(an, &"head", qa, qh)
+		# feet: the stance, turned about his centre by the spin; each knee points where its foot turns
+		var fy := deg_to_rad(wrapf(0.5 * (ch[BladeSim.C_HIPS] + ch[BladeSim.C_FEET_A]), -180.0, 180.0) * pw)
+		var qf := Quaternion(Vector3.UP, fy)
+		for sd in 2:
+			var bone: int = an.by_key[keys[sd]].bone
+			var goal := A.to_global(_foot_at(an, ch, sd)).lerp(an.bone_world_pos(bone), 1.0 - pw)
+			_leg(an, sd, goal, qa * (qf * Vector3(0.0, 0.0, 1.0)), (qa * qf * qa.inverse()) * foot_q[sd])
+		# the free hand out for balance, round the left shoulder in the chest's frame
+		var sh_l := A.to_local(an.bone_world_pos(an.by_key[&"upper_armL"].bone))
+		var free := sh_l + qc * (BladeSim.arm_point(ch[BladeSim.C_FREE_A], 0.85, ch[BladeSim.C_FREE_H]) * V.arm)
+		an._ik(0, A.to_global(free), qa * (qc * Vector3(0.6, -1.0, -0.3)).normalized(), pw, 1.0, dt)
+		an._body_frame()                           # the arms' body clearance must see the turned torso
+		return qc
+
+	## a standing ankle moved by the stance channels (actor space, design units); sd 0 = left, 1 = right
+	func _foot_at(an: Animator, ch: PackedFloat32Array, sd: int) -> Vector3:
+		var r := feet[sd]
+		var hp := an.B.hip
+		var f := ch[BladeSim.C_LF if sd == 0 else BladeSim.C_RF] * hp
+		var s := ch[BladeSim.C_LS if sd == 0 else BladeSim.C_RS] * hp
+		var u := maxf(0.0, ch[BladeSim.C_LU if sd == 0 else BladeSim.C_RU]) * hp
+		var a := deg_to_rad(ch[BladeSim.C_FEET_A])
+		var x := r.x + s
+		var z := r.z + f
+		return Vector3(x * cos(a) + z * sin(a), r.y + u, -x * sin(a) + z * cos(a))
+
+	## two-bone leg IK onto the ankle goal (world), knee toward `pole` (world), foot turned to foot_q (world)
+	func _leg(an: Animator, sd: int, goal: Vector3, pole: Vector3, foot_q: Quaternion) -> void:
+		var side := "L" if sd == 0 else "R"
+		var U_b: int = an.by_key[StringName("thigh" + side)].bone
+		var S_b: int = an.by_key[StringName("shin" + side)].bone
+		var E_b: int = an.by_key[StringName("foot" + side)].bone
+		var root := an.bone_world_pos(U_b)
+		var knee := an.bone_world_pos(S_b)
+		var ankle := an.bone_world_pos(E_b)
+		var a := root.distance_to(knee)
+		var b := knee.distance_to(ankle)
+		var d := clampf(root.distance_to(goal), absf(a - b) + 0.001, a + b - 0.001)
+		var axis := (goal - root).normalized()
+		var pd := pole - axis * pole.dot(axis)
+		pd = pd.normalized() if pd.length_squared() > 1e-6 else (an.actor.global_basis.get_rotation_quaternion() * Vector3(0.0, 0.0, 1.0))
+		var along := (a * a - b * b + d * d) / (2.0 * d)
+		var mark := root + axis * along + pd * sqrt(maxf(0.0, a * a - along * along))
+		an._turn(U_b, (knee - root).normalized(), (mark - root).normalized(), 1.0)
+		knee = an.bone_world_pos(S_b)
+		ankle = an.bone_world_pos(E_b)
+		an._turn(S_b, (ankle - knee).normalized(), (root + axis * d - knee).normalized(), 1.0)
+		an.skel.set_bone_pose_rotation(E_b, (Animator.q_inv(an.bone_world_quat(an._bone_parent[E_b])) * foot_q).normalized())
+
+	## turn a bone, and everything on it, by q (actor space) on top of its current pose
+	static func _spin(an: Animator, key: StringName, qa: Quaternion, q: Quaternion) -> void:
+		if not an.by_key.has(key):
+			return
+		var bone: int = an.by_key[key].bone
+		var wq := (qa * q * qa.inverse()) * an.bone_world_quat(bone)
+		an.skel.set_bone_pose_rotation(bone, (Animator.q_inv(an.bone_world_quat(an._bone_parent[bone])) * wq).normalized())
+
+	## the standing body the swing is keyed on, off the skeleton's rest (design units, actor space): shoulders, pelvis, arm length, ankles
+	func _measure(an: Animator) -> void:
+		measured = an.get_instance_id()
+		var V := BladeSim.POSE
+		V.sh_r = _rest(an, &"upper_armR")
+		V.sh_l = _rest(an, &"upper_armL")
+		V.pel = _rest(an, &"pelvis")
+		V.arm = V.sh_r.distance_to(_rest(an, &"forearmR")) + _rest(an, &"forearmR").distance_to(_rest(an, &"handR"))
+		feet[0] = _rest(an, &"footL")
+		feet[1] = _rest(an, &"footR")
+		V.body_id = an.B.id
+		V.body_ok = true
+
+	static func _rest(an: Animator, key: StringName) -> Vector3:
+		return an._model_xf * an.skel.get_bone_global_rest(an.by_key[key].bone).origin
+
+	## pelvis height for the swing: its crouch, or lower if a planted foot is out of the leg's reach (the hips never pull a foot off the floor)
+	func torso(an: Animator, w: float) -> void:
+		var V := BladeSim.POSE
+		if not V.on or V.weight < 0.001 or measured != an.get_instance_id():
+			return
+		var pw := V.weight * w
+		var B := an.B
+		var ch := V.ch
+		var reach := B.l1 + B.l2 - 0.01
+		var H := B.hip * (1.0 - ch[BladeSim.C_DROP])
+		for sd in 2:
+			var ft := _foot_at(an, ch, sd)
+			var hx := (0.12 if sd == 0 else -0.12) * B.hip / 0.86
+			var d := Vector2(ft.x - hx, ft.z).length()
+			H = minf(H, (ft.y + B.pivot) + sqrt(maxf(0.01, reach * reach - d * d)))
+		an.py.y = lerpf(an.py.y, H - B.hip, pw)
+
+
 ## What an interrupted reload left where: every moving part glides back to rest from it.
 class Snap:
 	var has_m := false
@@ -758,6 +974,8 @@ const HUSH_FIN := {
 static var _hush_mc: Dictionary = {}
 static var _warned := false
 static var _placeholder_mat: StandardMaterial3D = null
+const CODE_BUILT := {"melee_combo": true}     # weapons whose model is built in code (no GLB, no placeholder warning)
+const BLADE_TRAIL := preload("res://fx/blade_trail.gdshader")
 static var _flash_quad: QuadMesh = null
 
 var group: Node3D
@@ -863,7 +1081,8 @@ func _load_model(id: String) -> Node3D:
 		_building = g
 		_index_parts(g)
 		return g
-	_missing.append(id)
+	if not CODE_BUILT.has(id):
+		_missing.append(id)
 	_from_glb = false
 	var g := Node3D.new()
 	g.name = id
@@ -972,7 +1191,7 @@ func _rack_info(obj: Node3D, dz: float, handle: Vector3, fire: FireCycle) -> Rac
 
 
 func _body_box(g: Node3D, i: Info) -> void:
-	if not _from_glb:
+	if not _from_glb and not CODE_BUILT.has(_building_id):
 		_add_box(g, Vector3(0.05, 0.1, i.muzzle.z + i.back), Vector3(0.0, i.muzzle.y, (i.muzzle.z - i.back) * 0.5))
 
 
@@ -1419,10 +1638,152 @@ func _build(id: String, g: Node3D) -> Info:
 			i.pose = a.pose
 			i.torso = a.torso
 			i.anim = a
+		"melee_combo":
+			# THE SWORD (placeholder model, built in code): hex pommel, banded grip, an offset shield guard with a lit slit, a dark spine, and six edge plates
+			# (the last one the point) that throw forward along a glowing core at each strike.
+			i.grip_r = Vector3(0.0, 0.0, -0.1)
+			i.grip_l = Vector3(0.0, -0.06, -0.16)
+			i.muzzle = Vector3(0.0, 0.0, AnimBlade.TIP_Z)
+			i.carry = 0.35
+			i.two = false
+			i.back = 0.22
+			i.kind = "melee"
+			i.eject = Vector3.ZERO
+			i.flash_len = 0.1
+			i.rl_pose = RlPose.new(0.0, -0.06, -0.1, -0.4, 0.45, -0.1)
+			var a := _blade_model(g)
+			i.pose = a.pose
+			i.torso = a.torso
+			i.anim = a
 		_:
 			push_error("no gun table for weapon '%s'" % id)
 	_body_box(g, i)
 	return i
+
+
+## THE SWORD's placeholder model (see AnimBlade). Materials are made here, at session start, never mid-play.
+func _blade_model(g: Node3D) -> AnimBlade:
+	var a := AnimBlade.new()
+	a.g = g
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.09, 0.08, 0.11)
+	metal.metallic = 0.9
+	metal.roughness = 0.3
+	metal.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var rubber := StandardMaterial3D.new()
+	rubber.albedo_color = Color(0.05, 0.05, 0.055)
+	rubber.roughness = 0.75
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.72, 0.76, 0.82)
+	steel.metallic = 1.0
+	steel.roughness = 0.18
+	steel.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(0.6, 1.0, 1.0)
+	glow.emission_enabled = true
+	glow.emission = Color(0.35, 0.95, 1.0)
+	glow.emission_energy_multiplier = 1.4
+	a.core_mat = glow
+	var pom := CylinderMesh.new()
+	pom.top_radius = 0.024
+	pom.bottom_radius = 0.032
+	pom.height = 0.045
+	pom.radial_segments = 6
+	pom.rings = 1
+	_blade_part(g, pom, metal, Vector3(0.0, 0.0, -0.205), true)
+	var grip := CylinderMesh.new()
+	grip.top_radius = 0.018
+	grip.bottom_radius = 0.018
+	grip.height = 0.16
+	grip.radial_segments = 10
+	grip.rings = 1
+	_blade_part(g, grip, rubber, Vector3(0.0, 0.0, -0.105), true)
+	var band := CylinderMesh.new()
+	band.top_radius = 0.0215
+	band.bottom_radius = 0.0215
+	band.height = 0.01
+	band.radial_segments = 10
+	band.rings = 1
+	for z: float in [-0.16, -0.105, -0.05]:
+		_blade_part(g, band, metal, Vector3(0.0, 0.0, z), true)
+	var guard := _prism(PackedVector2Array([Vector2(0.055, -0.02), Vector2(0.06, 0.03), Vector2(0.02, 0.065), Vector2(-0.035, 0.05), Vector2(-0.045, 0.0), Vector2(-0.02, -0.025)]), 0.014, 0.014, 0.06, -0.045)
+	_blade_part(g, guard, metal, Vector3.ZERO)
+	var slit := BoxMesh.new()
+	slit.size = Vector3(0.03, 0.006, 0.05)
+	_blade_part(g, slit, glow, Vector3(0.0, 0.022, 0.02))
+	var spine := _prism(PackedVector2Array([Vector2(0.04, 0.04), Vector2(0.04, 0.5), Vector2(0.026, 0.6), Vector2(0.012, 0.62), Vector2(0.012, 0.04)]), 0.009, 0.007, 0.04, 0.012)
+	_blade_part(g, spine, metal, Vector3.ZERO)
+	var cm := BoxMesh.new()
+	cm.size = Vector3(0.006, 0.007, a.core_len)
+	a.core_z0 = 0.04 + 0.5 * a.core_len
+	a.core = _blade_part(g, cm, glow, Vector3(0.0, 0.006, a.core_z0))
+	var plate := _prism(PackedVector2Array([Vector2(0.016, 0.0), Vector2(0.016, 0.11), Vector2(-0.03, 0.135), Vector2(-0.03, 0.025)]), 0.006, 0.0008, 0.016, -0.03)
+	var point := _prism(PackedVector2Array([Vector2(0.016, 0.0), Vector2(0.014, 0.09), Vector2(-0.006, 0.2), Vector2(-0.03, 0.07), Vector2(-0.03, 0.025)]), 0.006, 0.0008, 0.016, -0.03)
+	for n in 6:
+		var at := Vector3(0.0, 0.0, 0.05 + n * 0.1)
+		a.plates.append(_blade_part(g, point if n == 5 else plate, steel, at))
+		a.plate_rest.append(at)
+	a.trail = ImmediateMesh.new()
+	a.trail_mi = MeshInstance3D.new()
+	a.trail_mi.name = "smear"
+	a.trail_mi.mesh = a.trail
+	var tm := ShaderMaterial.new()
+	tm.shader = BLADE_TRAIL
+	a.trail_mi.material_override = tm
+	a.trail_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	a.trail_mi.custom_aabb = AABB(Vector3(-20000, -20000, -20000), Vector3(40000, 40000, 40000))
+	a.trail_mi.top_level = true
+	a.trail_mi.visible = false
+	g.add_child(a.trail_mi)
+	return a
+
+
+static func _blade_part(g: Node3D, mesh: Mesh, mat: Material, at: Vector3, along_z: bool = false) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = at
+	if along_z:
+		mi.rotation.x = PI / 2.0       # (a CylinderMesh stands on Y)
+	g.add_child(mi)
+	return mi
+
+
+## A flat-shaded prism from a convex outline in the model's (y, z) plane, thicker at its top (y_top) than at its edge (y_bot): blade plates, the spine, the guard.
+static func _prism(poly: PackedVector2Array, th_top: float, th_bot: float, y_top: float, y_bot: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := poly.size()
+	var fr := PackedVector3Array()
+	var bk := PackedVector3Array()
+	var ctr := Vector3.ZERO
+	for p: Vector2 in poly:
+		var th := lerpf(th_bot, th_top, clampf((p.x - y_bot) / maxf(1e-6, y_top - y_bot), 0.0, 1.0))
+		fr.append(Vector3(th, p.x, p.y))
+		bk.append(Vector3(-th, p.x, p.y))
+		ctr += Vector3(0.0, p.x, p.y)
+	ctr /= float(n)
+	for i in range(1, n - 1):
+		_tri(st, fr[0], fr[i], fr[i + 1], ctr)
+		_tri(st, bk[0], bk[i + 1], bk[i], ctr)
+	for i in n:
+		var j := (i + 1) % n
+		_tri(st, fr[i], bk[i], bk[j], ctr)
+		_tri(st, fr[i], bk[j], fr[j], ctr)
+	return st.commit()
+
+
+## one flat triangle with its normal facing away from the solid's centre (the materials draw both sides, so winding does not matter)
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, ctr: Vector3) -> void:
+	var nrm := (b - a).cross(c - a)
+	if nrm.length_squared() < 1e-14:
+		return
+	nrm = nrm.normalized()
+	if nrm.dot((a + b + c) / 3.0 - ctr) < 0.0:
+		nrm = -nrm
+	for v: Vector3 in [a, b, c]:
+		st.set_normal(nrm)
+		st.add_vertex(v)
 
 
 func _make_flash() -> void:
@@ -1473,6 +1834,16 @@ func _make_flash() -> void:
 	light.visible = false
 	light.add_to_group(FlashLights.GROUP)
 	group.add_child(light)
+
+
+## A copy of every gun, all its parts shown, and of the muzzle flash, under `to` (fx/fight_warm.gd draws them once while a level loads: a gun's first frame in the hand built its pipelines in play).
+func warm_copies(to: Node3D) -> void:
+	for src: Node3D in models + ([flash_g] as Array[Node3D]):
+		var d := src.duplicate(0) as Node3D
+		d.visible = true
+		for n: GeometryInstance3D in d.find_children("*", "GeometryInstance3D", true, false):
+			n.visible = not n.top_level
+		to.add_child(d)
 
 
 ## JS wv.set(i)

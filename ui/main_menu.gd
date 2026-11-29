@@ -13,14 +13,18 @@ const LEVEL_INFO := {
 	"mothership": ["THE MOTHERSHIP", "Crash the Godmother's wedding aboard the grays' mansion-shaped UFO."],
 	"apartment": ["PROG'S APARTMENT", "Home. Grimy one-bedroom over the city: save, cutscenes, the closet. No door in the hub yet."],
 	"omnisphere": ["OMNISPHERE", "FOINT's top-secret plant on the magma."],
+	"foint-warehouse": ["FOINT WAREHOUSE", "In through the roof of FOINT's megafactory at night: down through the departments to Batch 07, out past the Foreman."],
+	"fwh": ["FOINT WAREHOUSE (SLICE)", "For review: the roof of FOINT's warehouse in the rain, Dispatch and the Parcel Line, up to Sorting's shut door."],
 	"visiting-hours": ["VISITING HOURS", "Saltmarsh Correctional, a stormy night: get Oswald Fenn out."],
 	"underfoint": ["UNDERFOINT", "Down a storm drain: the old city under FOINT CITY, its outcasts, and the Sigil's hive."],
 	"palace": ["PERVERT PALACE", "FOINT's tower going up in the bay: film Sambo Fenrir's stream up a construction site, the crew on your back."],
+	"schleed-range": ["SCHLEEDTECH RANGE 09", "Golden-hour canyon proving grounds: animated hard-light gauntlets, Propulsion Foundry, Unit-09 Bastion."],
+	"little-table": ["THE LITTLE TABLE", "Twilight archipelago tethered 1:20 to Morb's diorama: drop drawbridges, hurl porcelain colossi, and summon giant echoes."],
 	"arena": ["TEST ARENA", "The movement and camera test floor."],
 }
 const LEVEL_NAMES := {
 	"sky-sphere": "SKYSPHERE",
-	"club": "CLUB 9", "warehouse": "WAREHOUSE ROBBERY", "dev": "DEV LEVEL", "blockout-demo": "BLOCKOUT DEMO", 
+	"club": "CLUB 9", "warehouse": "WAREHOUSE ROBBERY", "foint-warehouse": "FOINT WAREHOUSE", "fwh": "FOINT WAREHOUSE (SLICE)", "dev": "DEV LEVEL", "blockout-demo": "BLOCKOUT DEMO", 
 	"kame-lab": "KAME LAB", "jungle-test": "JUNGLE TEST", 
 }
 

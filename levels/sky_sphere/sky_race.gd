@@ -2,8 +2,8 @@ class_name SkyRace
 extends Node3D
 ## One six-craft Overcurrent race, from the starting lamps to the finishing order. Every craft is driven physics (race_car.gd): the player's by
 ## the stick, the rivals' by race_brain.gd. On top: Burnout-style takedowns (slam a rival into a wall, shunt him, pin him, knock him off the
-## edge) that fill and grow a boost meter; near misses, drafting, drifting and air fill it too; Mario Kart drift mini-turbos, boost pads, a
-## rocket start and a trick off a jump; smashable stacks (sky_props.gd); slow-motion takedown and crash
+## edge) that fill a boost meter; near misses, drafting, drifting, air, drift tiers, a rocket start and a trick off a jump fill it too (the
+## player alone decides when to burn it); smashable stacks (sky_props.gd); slow-motion takedown and crash
 ## cameras with aftertouch; pickups from item boxes and Hydro Thunder boost icons (sky_items.gd), crushers, a collapsing gantry and a column
 ## (sky_set_pieces.gd). One long run, start line to finish, checkpoints on the way (user, 2026-11-18: it was 3 laps of a short circuit).
 ## Rebuilt 2026-11-18 (user: the old race felt "on an automatic track"; it moved points along the course by distance).
@@ -19,6 +19,8 @@ const MASS: Array[float] = [1.0, 0.86, 1.1, 0.94, 1.32, 0.95]
 const TOP: Array[float] = [82.0, 80.5, 81.0, 83.0, 79.5, 81.0]
 const SKILL: Array[float] = [1.0, 0.95, 0.96, 0.99, 0.93, 0.95]
 const MEAN: Array[float] = [0.0, 0.25, 0.55, 0.4, 0.9, 0.5]
+const PACK_GOAL: Array[float] = [0.0, 25.0, 5.0, 45.0, -20.0, -5.0]   # where each rival keeps itself, m ahead of the player (_pack)
+const PACK_SLACK := 15.0            # m either side of its place where a rival drives as itself
 const WALL_WRECK := 33.0            # closing speed into a wall that wrecks a rival
 const WALL_WRECK_SHAKEN := 10.0     # ... one that was just slammed (Burnout: a shove into the wall is a takedown)
 const PLAYER_WALL_WRECK := 52.0     # the player only goes down near head-on (user, 2026-11-18: "you burnout too easy"; raised again 2026-11-19)
@@ -28,8 +30,21 @@ const GHOST_PLAYER := 2.6            # seconds untouchable after a respawn (user
 const GHOST_RIVAL := 2.0
 const SHUNT := 22.0                 # rear-end closing speed that wrecks the one in front
 const HEAD_ON := 38.0
-const SEGMENT_TIME := 1.9           # seconds of boost in one meter segment (was 2.4: with everything refilling it, the boost never ran out)
+const SEGMENT_TIME := 0.75          # seconds of boost in one of the tank's three cells: a full tank is 2.25 s. (Was 1.9 s a cell and up to four cells,
+                                    # 7.6 s in one burn, with pads and icons refilling it all the way round. User, 2026-11-21: "You shouldnt constantly have speed
+                                    # boosts that last that long". A boost is now a short hit that has to be earned.)
+const TANK := 3.0                   # cells in the tank (it no longer grows with takedowns)
+# Nothing fires a boost by itself any more (user, 2026-11-22: "the nonstop random boosting ... is really annoying"): the pads are gone, and a
+# drift's tier, a trick and a rocket start fill the tank for the player to burn when they choose.
+const DRIFT_FILL: Array[float] = [0.0, 0.25, 0.45, 0.7]      # cells a drift's tier pays (blue, orange, purple)
+const TRICK_FILL := 0.4
 const POP_TIME := 1.7
+const BANK := 0.3                   # rad the craft banks into a turn at 10 g of side pull ...
+const DRIFT_BANK := 0.08            # ... and this much more in a drift
+const SQUAT := 0.07                 # rad it dips under full brakes (and lifts its nose under power, by less)
+const CAM_BACK := 5.5               # m behind the craft at rest (was 6.4 to 9.6 back and 2.0 to 2.3 up: too far and too high to feel the deck go by)
+const CAM_UP := 1.7
+const CAM_TURN := 5.0               # 1/s: how fast the view comes round to the way the craft is going
 
 
 
@@ -46,7 +61,7 @@ class Racer:
 	var last_s := 0.0
 	var finished := false
 	var meter := 1.0
-	var meter_max := 2.0
+	var meter_max := TANK
 	var takedowns := 0
 	var wreck_t := 0.0
 	var ghost := 0.0
@@ -78,6 +93,10 @@ class Racer:
 	var harpoon := 0.0
 	var harpoon_to: Racer = null
 	var over := 0.0
+	var roll := 0.0                  # the model's lean, the view's own (the body in race_car.gd stays square to the deck): + banked left
+	var roll_v := 0.0
+	var pitch := 0.0                 # + nose down
+	var pitch_v := 0.0
 
 
 class Callout:
@@ -125,6 +144,13 @@ var _cam_up := Vector3.UP
 var _cam_fwd := Vector3.BACK
 var _cam_shake := 0.0
 var _cam_snap := true
+var _cam_turn := 0.0               # the craft's turn rate as the camera has taken it up (it looks into the bend)
+var _cam_roll := 0.0
+var _cam_surge := 0.0              # the craft pulling away under power, coming back under the brakes
+var _cam_kick := 0.0               # a boost lighting: 1, fading
+var _cam_dip := 0.0                # a hard landing
+var _cam_boost := 0.0
+var _cam_fov_kick := 0.0
 var _wrong_t := 0.0
 var _steer_seen := 0.0
 var wreck_log: Array[String] = []   # what took each craft out, for tests and tuning
@@ -224,6 +250,8 @@ func start() -> void:
 	_rocket_tried = false
 	_rocket = false
 	_bog = 0.0
+	_pass_s = 0.0
+	_tier_was = 0
 	_slow(1.0, 0.0)
 	_venue.set_start_lamps(0)
 	_line_up()
@@ -326,8 +354,12 @@ func tick(dt: float) -> void:
 	flash = move_toward(flash, 0.0, real * 3.0)
 	boost = _driver.car.boost_amt
 	_update_camera(dt, real)
-	_audio.rev(dt, maxf(0.0, _driver.car.speed), _driver.controls.throttle if not _driver.car.wrecked else 0.0, boost)
-	_audio.slide(dt, clampf((absf(_driver.car.slip) - 0.12) * 3.0, 0.0, 1.0) if _driver.car.grounded else 0.0, _driver.scrape)
+	_rumble_drive(real)
+	var me := _driver.car
+	_audio.drive(dt, maxf(0.0, me.speed), _driver.controls.throttle if not me.wrecked else 0.0, boost, me.sliding if me.grounded else 0.0, _driver.scrape, me.pads_down == 0, me.mag)
+	for r: Racer in racers:
+		if r != _driver:
+			_audio.rival(r.index - 1, r.car.pos, r.car.vel, clampf(r.car.vel.length() / RaceCar.V_TOP, 0.0, 1.3), not r.car.wrecked and not r.car.held and r.ghost <= 0.0)
 	for r: Racer in everyone:
 		_show(r, dt)
 	_update_riders(dt)
@@ -337,8 +369,48 @@ func race_time() -> float:
 	return _race_time
 
 
+## The pad's motors (weak: the light fast one, strong: the heavy slow one), 0..1 each, for `seconds`. Nothing on the keyboard.
+func _rumble(weak: float, strong: float, seconds: float) -> void:
+	if Inp.using_pad:
+		Input.start_joy_vibration(0, clampf(weak, 0.0, 1.0), clampf(strong, 0.0, 1.0), seconds)
+
+
+## What the craft is doing all the time, in the hands: a drift's scrub, a wall's grind, a boost's burn, the deck's hum at speed.
+func _rumble_drive(real: float) -> void:
+	_rumble_t -= real
+	if _rumble_t > 0.0 or not racing():
+		return
+	_rumble_t = 0.07
+	var car := _driver.car
+	var weak := 0.0
+	var strong := 0.0
+	if car.drifting and car.grounded:
+		weak += 0.2 + 0.08 * float(drift_tier())
+	weak += clampf(_driver.scrape / 12.0, 0.0, 0.5)
+	strong += clampf(_driver.scrape / 20.0, 0.0, 0.4)
+	weak += car.sliding * 0.12 if not car.drifting else 0.0
+	strong += boost * 0.28
+	weak += boost * 0.22
+	if car.mag:
+		weak += 0.1
+	if weak > 0.04 or strong > 0.04:
+		_rumble(weak, strong, 0.1)
+
+var _rumble_t := 0.0
+
+
 func cue(sound: SkyDriveFx.Cue) -> void:
 	_audio.cue(sound)
+
+
+## A sound at a place on the track: it fades with distance and comes from its side.
+func cue_at(sound: SkyDriveFx.Cue, at: Vector3) -> void:
+	_audio.cue_at(sound, at)
+
+
+## A sound that lasts while something of the player's does (the roulette, the harpoon's cable, the ram shell).
+func hold(kind: SkyDriveFx.Hold, held_on: bool) -> void:
+	_audio.hold(kind, held_on)
 
 
 ## A cue for something that happened at a place: only heard when it is near the player.
@@ -427,7 +499,7 @@ func _line_up() -> void:
 		r.last_s = m.metres[i]
 		r.finished = false
 		r.meter = 1.0
-		r.meter_max = 2.0
+		r.meter_max = TANK
 		r.takedowns = 0
 		r.ghost = 0.0
 		r.wreck_t = 0.0
@@ -454,7 +526,7 @@ func _countdown(dt: float) -> void:
 	if lamps != _lamps:
 		_lamps = lamps
 		_venue.set_start_lamps(lamps)
-		_audio.cue(SkyDriveFx.Cue.GO if lamps == 4 else SkyDriveFx.Cue.TICK)
+		_audio.cue(SkyDriveFx.Cue.GO if lamps == 4 else SkyDriveFx.Cue.COUNT)
 	# a rocket start: on the gas just as the last lamp is about to go; too early and the engine bogs
 	if not _rocket_tried and _driver.controls.throttle > 0.5:
 		_rocket_tried = true
@@ -466,9 +538,9 @@ func _countdown(dt: float) -> void:
 		for r: Racer in racers:
 			r.car.held = false
 		if _rocket:
-			_driver.car.turbo = 1.3
+			_gain(_driver, 1.0)      # a cell in the tank (was a 0.8 s boost fired off the line)
 			pop("ROCKET START", "", true)
-			_audio.cue(SkyDriveFx.Cue.BOOST)
+			_audio.cue(SkyDriveFx.Cue.ICON)
 		elif _bog > 0.0:
 			_driver.car.held = true
 			pop("BOGGED DOWN")
@@ -489,7 +561,8 @@ func _player_controls(r: Racer) -> void:
 	# keys are all or nothing: they turn the stick in over about a fifth of a second, and let it back faster
 	var want := -Inp.move.x
 	if pad:
-		_kb_steer = want
+		# the stick: fine near the middle for holding a line at 300 km/h, all of it at the edge (the craft turns in proportion to the stick: race_car.gd)
+		_kb_steer = signf(want) * pow(absf(want), 1.4)
 	else:
 		_kb_steer = move_toward(_kb_steer, want, Game.frame_real_dt * (5.0 if absf(want) > absf(_kb_steer) and signf(want) == signf(_kb_steer) or _kb_steer == 0.0 else 9.0))
 	c.steer = _kb_steer
@@ -508,7 +581,7 @@ func _player_controls(r: Racer) -> void:
 	if trick_btn and r.car.air > 0.12 and not r.tricked and not r.car.wrecked:
 		r.tricked = true
 		r.trick = 0.55
-		_audio.cue(SkyDriveFx.Cue.TICK)
+		_audio.cue(SkyDriveFx.Cue.TRICK)
 
 
 func _meter_burn(r: Racer, dt: float) -> void:
@@ -519,7 +592,7 @@ func _meter_burn(r: Racer, dt: float) -> void:
 	if want:
 		r.meter = maxf(0.0, r.meter - dt / SEGMENT_TIME)
 		if r == _driver and not _was_boosting:
-			_audio.cue(SkyDriveFx.Cue.BOOST)
+			_audio.boost_on(1.0)
 	if r == _driver:
 		_was_boosting = want
 
@@ -594,7 +667,10 @@ func _car_hit(a: Racer, b: Racer, closing: float, at: Vector3, nrm: Vector3) -> 
 		if a == _driver or b == _driver:
 			_cam_shake = maxf(_cam_shake, clampf(closing / 30.0, 0.15, 1.0))
 			flash = maxf(flash, clampf(closing / 40.0, 0.0, 0.8))
-			Game.sfx.play_at("vehCrash", at.x, at.y, at.z, {"k": clampf(closing / 30.0, 0.15, 1.0), "range": 70.0})
+			_rumble(clampf(closing / 22.0, 0.3, 1.0), clampf(closing / 30.0, 0.2, 1.0), 0.12 + clampf(closing / 100.0, 0.0, 0.2))
+			_audio.impact(SkyDriveFx.Hit.CRAFT, clampf(closing / 30.0, 0.15, 1.0))
+		else:
+			_audio.impact_at(at, SkyDriveFx.Hit.CRAFT, clampf(closing / 30.0, 0.1, 1.0))
 	# a wreck is a weapon: whatever it hits hard goes down too (aftertouch)
 	if a.car.wrecked != b.car.wrecked:
 		var wreck := a if a.car.wrecked else b
@@ -665,7 +741,10 @@ func _car_hit(a: Racer, b: Racer, closing: float, at: Vector3, nrm: Vector3) -> 
 func _consume_hits(r: Racer) -> void:
 	for h: RaceCar.Hit in r.car.hits:
 		if h.kind == RaceCar.WALL:
-			var limit := WALL_WRECK_SHAKEN if r.car.stagger > 0.0 else WALL_WRECK
+			# a shove into the wall is a takedown when the player or a pickup did the shoving; rivals knocking each other about in the pack
+			# need a real hit (they were wrecking one another in every narrow bend)
+			var shoved := r.car.stagger > 0.0 and (r.hit_by == _driver or r.hit_how != "SLAM")
+			var limit := WALL_WRECK_SHAKEN if shoved else (24.0 if r.car.stagger > 0.0 else WALL_WRECK)
 			if r == _driver:
 				limit = PLAYER_WALL_SHAKEN if r.car.stagger > 0.0 else PLAYER_WALL_WRECK
 			if r.car.mag:
@@ -673,16 +752,19 @@ func _consume_hits(r: Racer) -> void:
 			if r == _driver:
 				_cam_shake = maxf(_cam_shake, clampf(h.speed / 30.0, 0.1, 1.0))
 				flash = maxf(flash, clampf(h.speed / 40.0, 0.0, 0.7))
+				_rumble(clampf(h.speed / 24.0, 0.25, 1.0), clampf(h.speed / 34.0, 0.15, 1.0), 0.1 + clampf(h.speed / 120.0, 0.0, 0.2))
 			if h.speed > limit and not r.car.wrecked and r.shell <= 0.0:
 				_wreck(r, "WALL")
 			elif h.speed > 7.0:
 				Game.fx.sparks(h.at, 6, 6.0, h.normal, 0xffc070)
-				if r == _driver or h.speed > 15.0:
-					Game.sfx.play_at("vehCrash", h.at.x, h.at.y, h.at.z, {"k": clampf(h.speed / 35.0, 0.1, 0.8), "range": 60.0})
+				if r == _driver:
+					_audio.impact(SkyDriveFx.Hit.WALL, clampf(h.speed / 30.0, 0.1, 1.0))
+				elif h.speed > 15.0:
+					_audio.impact_at(h.at, SkyDriveFx.Hit.WALL, clampf(h.speed / 35.0, 0.1, 0.8))
 		elif h.kind == RaceCar.FLOOR:
 			Game.fx.sparks(h.at, 8, 7.0, h.normal, 0xffb060)
 			if h.speed > 10.0:
-				Game.sfx.play_at("vehCrash", h.at.x, h.at.y, h.at.z, {"k": clampf(h.speed / 25.0, 0.1, 0.9), "range": 70.0})
+				_audio.impact_at(h.at, SkyDriveFx.Hit.LAND, clampf(h.speed / 25.0, 0.1, 0.9))
 
 
 func _after_frame(r: Racer, dt: float) -> void:
@@ -733,51 +815,54 @@ func _after_frame(r: Racer, dt: float) -> void:
 		r.safe_path = car.path
 		r.safe_i = car.index
 		r.safe_u = car.local.x
-	# boost pads
-	for pad: SkyCourse.Pad in course.pads:
-		if pad.path != car.path:
-			continue
-		var k := course.paths[pad.path].wrap(car.index - pad.i)
-		if k < pad.span and absf(car.local.x - pad.u) < pad.hw + 0.4 and car.local.y < 2.5:
-			if car.turbo < 0.6 and r == _driver:
-				_audio.cue(SkyDriveFx.Cue.BOOST)
-			car.turbo = maxf(car.turbo, 1.1)
+	# (boost pads were here; the course has none since 2026-11-22)
 	# smashed stacks
 	var smashed := _props.hit_by(car)
 	if smashed > 0:
-		_gain(r, 0.025 * smashed)
+		_gain(r, 0.04 * smashed)
 		if r == _driver:
-			_audio.cue(SkyDriveFx.Cue.SMASH)
+			_audio.impact(SkyDriveFx.Hit.PROP, clampf(0.4 + 0.15 * smashed, 0.0, 1.0))
+			_rumble(0.5, 0.2, 0.1)
 			_cam_shake = maxf(_cam_shake, 0.25)
 	# the meter fills from driving on the edge
 	if car.drifting and absf(car.slip) > 0.18:
-		_gain(r, 0.11 * dt)
+		_gain(r, 0.2 * dt)
 	if car.air > 0.35:
-		_gain(r, 0.14 * dt)
+		_gain(r, 0.2 * dt)
 	if r != _driver:
-		_gain(r, 0.035 * dt)
+		_gain(r, 0.05 * dt)
 	# landings: a trick pays a boost, big air pays the meter
 	if car.air == 0.0 and car.last_air > 0.0:
 		var flight := car.last_air
 		car.last_air = 0.0
 		if r.tricked and not car.wrecked:
-			car.turbo = maxf(car.turbo, 0.9)
+			_gain(r, TRICK_FILL)      # (was a 0.5 s boost on landing)
 			if r == _driver:
 				pop("TRICK", "", true)
-				_audio.cue(SkyDriveFx.Cue.BOOST)
+				_audio.cue(SkyDriveFx.Cue.ICON)
 		if flight > 1.0 and r == _driver:
 			pop("BIG AIR", "%.1f s" % flight)
 		r.tricked = false
 	if car.air == 0.0:
 		r.tricked = false
+	if car.kicked > 0.0:
+		if r == _driver:
+			_cam_kick = 1.0
+			_rumble(0.9, 0.55, 0.2)
+		car.kicked = 0.0
 	if car.landed > 6.0 and r == _driver:
 		_cam_shake = maxf(_cam_shake, clampf(car.landed / 20.0, 0.1, 0.8))
+		_cam_dip = maxf(_cam_dip, clampf(car.landed / 16.0, 0.2, 1.0))
+		_rumble(0.5, clampf(car.landed / 18.0, 0.3, 1.0), 0.2)
+		_audio.impact(SkyDriveFx.Hit.LAND, clampf(car.landed / 20.0, 0.1, 1.0))
 		Game.fx.sparks(car.pos - car.basis.y * 0.5, 10, 5.0, car.road.basis.y, 0x9fdcff)
 	car.landed = 0.0
 	if car.mini > 0:
+		# a drift's tier goes into the tank (it fired a turbo by itself until 2026-11-22)
+		_gain(r, DRIFT_FILL[car.mini])
 		if r == _driver:
-			pop(["", "MINI-TURBO", "SUPER MINI-TURBO", "ULTRA MINI-TURBO"][car.mini], "", car.mini >= 2)
-			_audio.cue(SkyDriveFx.Cue.BOOST)
+			pop(["", "DRIFT", "SUPER DRIFT", "ULTRA DRIFT"][car.mini], "", car.mini >= 2)
+			_audio.cue(SkyDriveFx.Cue.ICON)
 		car.mini = 0
 	# sparks off the back of a drift, in the colour of the turbo it has earned
 	if car.drifting and absf(car.slip) > 0.15:
@@ -791,12 +876,26 @@ func _after_frame(r: Racer, dt: float) -> void:
 	if r == _driver:
 		_player_extras(r, dt)
 	elif r.brain != null:
-		var pl := _driver
-		r.brain.rubber = clampf(1.0 + (pl.progress - r.progress) * 0.00025, 0.94, 1.0)      # (a leader eases off in the bends; nobody is pushed past the grip)
-		r.car.top = TOP[r.index] * clampf(1.0 + (pl.progress - r.progress) * 0.0005, 0.93, 1.08)
+		_pack(r)
 		if r.progress >= course.finish_s - START_LINE and not r.finished:
 			r.finished = true
 			_finished_n += 1
+
+
+## The pack stays round the player (user, 2026-11-22: "where do all the racers go? I dont see any of them shortly after the start"). Each rival
+## has a place in the pack, PACK_GOAL metres from the player; well past it, it eases its top speed and its corners, out of sight, and behind it,
+## it takes its corners a little harder and gains up to 5% on its top speed. In sight of its place it drives as itself. (Was: a leader eased at
+## most 6% in the bends and 7% on top speed; a bot driving at 85% of the course's corner speeds had the whole field 200 to 550 m ahead by 35 s.)
+## The help from behind stays small (12% more top speed had a bot on the perfect line passed by the field), so a player who drives better than
+## the field still gets away from it.
+func _pack(r: Racer) -> void:
+	var off := r.progress - _driver.progress - PACK_GOAL[r.index]
+	if off > 0.0:
+		r.brain.rubber = clampf(1.0 - (off - PACK_SLACK) * 0.0025, 0.7, 1.0)
+		r.car.top = TOP[r.index] * clampf(1.0 - (off - PACK_SLACK) * 0.003, 0.62, 1.0)
+	else:
+		r.brain.rubber = clampf(1.0 - (off + PACK_SLACK) * 0.0004, 1.0, minf(1.0 / r.brain.skill, 1.03))
+		r.car.top = TOP[r.index] * clampf(1.0 - (off + PACK_SLACK) * 0.0004, 1.0, 1.05)
 
 
 ## The player's own bookkeeping: near misses, the draft, the shortcut, wrong way, laps and the finish.
@@ -816,8 +915,12 @@ func _player_extras(r: Racer, dt: float) -> void:
 				var gap := absf(side) - car.half.x - o.car.half.x
 				var closing := car.vel.length() - o.car.vel.length()
 				if gap > -0.2 and gap < 1.6 and closing > 6.0 and _race_time - r.touch_t > 0.6:
-					_gain(r, 0.08)
+					_gain(r, 0.25)
 					pop("NEAR MISS")
+					_audio.cue(SkyDriveFx.Cue.NEAR_MISS)
+					_audio.whoosh(SkyDriveFx.Pass.CRAFT, signf(side), 1.0)
+			elif was_ahead != (ahead > 0.0) and absf(side) < 4.5:
+				_audio.whoosh(SkyDriveFx.Pass.CRAFT, signf(side), clampf(1.0 - (absf(side) - 2.0) / 2.5, 0.2, 0.9))
 			r.ahead_of[o] = ahead > 0.0
 		else:
 			r.ahead_of.erase(o)
@@ -825,7 +928,12 @@ func _player_extras(r: Racer, dt: float) -> void:
 			draft = maxf(draft, 1.0 - ahead / 34.0)
 	if draft > 0.0:
 		car.vel += fwd * (6.0 * draft * dt)
-		_gain(r, 0.04 * draft * dt)
+		_gain(r, 0.1 * draft * dt)
+	_passing(r)
+	var tier := drift_tier()
+	if tier > _tier_was:
+		_audio.cue([SkyDriveFx.Cue.MINI_1, SkyDriveFx.Cue.MINI_1, SkyDriveFx.Cue.MINI_2, SkyDriveFx.Cue.MINI_3][tier])
+	_tier_was = tier
 	if car.path != SkyCourse.MAIN and _last_path == SkyCourse.MAIN:
 		var br := course.branch_of(car.path)
 		pop(br.title.replace("  ", " ") if br != null else "SHORTCUT", "", true)
@@ -843,7 +951,7 @@ func _player_extras(r: Racer, dt: float) -> void:
 	if passed > checkpoint:
 		checkpoint = passed
 		pop("CHECKPOINT", "%d / %d" % [checkpoint, course.checkpoints.size()], false, true)
-		_audio.cue(SkyDriveFx.Cue.GO)
+		_audio.cue(SkyDriveFx.Cue.CHECKPOINT)
 	if _finish > 0.0:
 		_finish += dt
 		results = _finish >= 1.45
@@ -853,10 +961,42 @@ func _player_extras(r: Racer, dt: float) -> void:
 		_finish = dt
 		r.finished = true
 		_finished_n += 1
-		_audio.cue(SkyDriveFx.Cue.GO)
+		_audio.cue(SkyDriveFx.Cue.FINISH)
 		pop(SkyRaceUi._placing(place), "", place == 1, true)
 
 var _last_path := SkyCourse.MAIN
+var _tier_was := 0
+var _pass_s := 0.0                 # how far down the run the pass-bys have been played to
+
+
+## What goes by the player close: the frames of light and the gates overhead, the lamp posts down the sides, a tunnel's mouths. Each is
+## played a tenth of a second before the craft reaches it (the takes are loudest that long in).
+func _passing(r: Racer) -> void:
+	var car := r.car
+	var s1 := r.progress + START_LINE + car.vel.length() * 0.1
+	var s0 := _pass_s
+	_pass_s = s1
+	if s1 <= s0 or s1 - s0 > 40.0 or car.path != SkyCourse.MAIN:
+		return
+	for s: float in course.frames_s:
+		if s > s0 and s <= s1:
+			_audio.whoosh(SkyDriveFx.Pass.GANTRY, 0.0, 0.9)
+	for s: float in course.gate_s:
+		if s > s0 and s <= s1:
+			_audio.whoosh(SkyDriveFx.Pass.GANTRY, 0.0, 0.7)
+	for t: Vector2 in course.tube_s:
+		if (t.x > s0 and t.x <= s1) or (t.y > s0 and t.y <= s1):
+			_audio.whoosh(SkyDriveFx.Pass.TUNNEL, 0.0, 1.0)
+	# the lamp posts: one every POLE_EVERY metres, alternating sides (sky_set_pieces.gd stands them)
+	var k0 := floori((s0 - SkySetPieces.POLE_EVERY * 0.5) / SkySetPieces.POLE_EVERY)
+	var k1 := floori((s1 - SkySetPieces.POLE_EVERY * 0.5) / SkySetPieces.POLE_EVERY)
+	if k1 > k0 and k1 >= 0:
+		var p := course.paths[SkyCourse.MAIN]
+		var i := course.index_at(float(k1) * SkySetPieces.POLE_EVERY + SkySetPieces.POLE_EVERY * 0.5)
+		if p.mag[i] == 0 and p.deck[i] == 1 and p.tube[i] == 0:
+			var side := 1.0 if k1 % 2 == 0 else -1.0
+			var edge := p.wl[i] if side > 0.0 else p.wr[i]
+			_audio.whoosh(SkyDriveFx.Pass.PYLON, side, clampf(1.0 - (edge - car.local.x * side) / 16.0, 0.1, 1.0))
 
 
 ## Boost earned by driving: none while it is being burned (driving on the edge at boost speed refilled it as fast as it went).
@@ -882,7 +1022,7 @@ func _rank() -> void:
 func boost_icon(r: Racer, amount: float, red: bool) -> void:
 	r.meter = minf(r.meter_max + (1.0 if r.over > 0.0 else 0.0), r.meter + amount)
 	if r == _driver:
-		_audio.cue(SkyDriveFx.Cue.ITEM if red else SkyDriveFx.Cue.TICK)
+		_audio.cue(SkyDriveFx.Cue.ICON_RED if red else SkyDriveFx.Cue.ICON)
 		if red:
 			pop("RED BOOST", "", true)
 
@@ -923,8 +1063,9 @@ func _knock(r: Racer, how: String) -> void:
 		car.vel += car.road.basis.x * (-signf(car.local.x) * 6.0)
 	_cam_shake = 1.0
 	flash = maxf(flash, 0.9)
+	_rumble(1.0, 1.0, 0.4)
 	Game.fx.sparks(car.pos, 18, 9.0, up, 0xffb060)
-	Game.sfx.play_at("vehCrash", car.pos.x, car.pos.y, car.pos.z, {"k": 1.0, "range": 80.0})
+	_audio.impact(SkyDriveFx.Hit.WALL, 1.0)
 
 
 func _wreck(r: Racer, how: String, by: Racer = null) -> void:
@@ -955,12 +1096,12 @@ func _wreck(r: Racer, how: String, by: Racer = null) -> void:
 	var near := car.pos.distance_to(_driver.car.pos) < 120.0
 	if near:
 		Game.fx.explosion(car.pos, 2.4)
-		Game.sfx.play_at("vehCrash", car.pos.x, car.pos.y, car.pos.z, {"k": 1.0, "range": 120.0})
+		_audio.impact_at(car.pos, SkyDriveFx.Hit.EXPLODE, 1.0)
 	if credit == null:
 		return
 	credit.takedowns += 1
-	credit.meter_max = minf(4.0, credit.meter_max + 1.0)
-	credit.meter = minf(credit.meter_max, credit.meter + 1.0)      # (a segment, not a full refill)
+	credit.meter_max = TANK
+	credit.meter = minf(credit.meter_max, credit.meter + 1.0)      # (a cell, not a full refill; the tank no longer grows)
 	if credit == _driver:
 		takedowns = credit.takedowns
 		var kind := "TAKEDOWN"
@@ -975,6 +1116,7 @@ func _wreck(r: Racer, how: String, by: Racer = null) -> void:
 		elif how in ["MINE", "PULSE", "RAM", "HARPOON", "CRUSHED", "DEBRIS", "COLUMN", "COLLAPSE", "WRECKING BALL"]:
 			kind = how + " TAKEDOWN"
 		pop(kind, r.title + "   x%d" % takedowns, true, true)
+		_rumble(0.7, 0.9, 0.32)
 		_audio.cue(SkyDriveFx.Cue.TAKEDOWN)      # (no slow-motion cut to the wreck since 2026-11-19: the user wanted none shown)
 
 
@@ -988,7 +1130,7 @@ func _respawn(r: Racer) -> void:
 		i = br.split_i - 8 if br != null else r.car.index
 	var p := course.paths[path]
 	var guard := 0
-	while guard < 400 and (p.mag[i] == 1 or p.deck[i] == 0 or p.deck[p.wrap(i + 30)] == 0 or p.mag[p.wrap(i + 4)] == 1):
+	while guard < 400 and (p.mag[i] != 0 or p.deck[i] == 0 or p.deck[p.wrap(i + 30)] == 0 or p.mag[p.wrap(i + 4)] != 0):
 		i = p.wrap(i - 1)
 		guard += 1
 	if path == SkyCourse.MAIN:
@@ -1019,16 +1161,38 @@ func _slow(scale: float, seconds: float) -> void:
 # ------------------------------------------------------------------ views ----
 
 func _show(r: Racer, dt: float) -> void:
+	var car := r.car
 	var root := r.model.root
-	root.global_transform = r.car.model_transform()
-	var roll := 0.0
+	root.global_transform = car.model_transform()
+	# the lean: the craft banks into a turn like an aircraft, squats under power and dips under the brakes. A spring carries it, so the
+	# body arrives a moment after the pull and settles: weight. (Before 2026-11-21 the model was the rigid body and never leaned.)
+	var want_roll := 0.0
+	var want_pitch := 0.0
+	if not car.wrecked and car.pads_down > 0:
+		want_roll = clampf(car.lat_g / 100.0, -1.0, 1.0) * BANK + (car.drift_dir * DRIFT_BANK if car.drifting else 0.0)
+		want_pitch = clampf(-car.long_g / 58.0, -0.45, 1.0) * SQUAT - car.boost_amt * 0.045
+	elif not car.wrecked:
+		want_pitch = clampf(-car.vel.dot(car.basis.y) * 0.006, -0.14, 0.14)      # in the air the nose follows the arc a little
+	if dt > 0.0:
+		var h := minf(dt, 0.033)
+		r.roll_v += ((want_roll - r.roll) * 150.0 - r.roll_v * 15.0) * h
+		r.roll += r.roll_v * h
+		r.pitch_v += ((want_pitch - r.pitch) * 170.0 - r.pitch_v * 14.0) * h
+		r.pitch += r.pitch_v * h
+	else:
+		r.roll = 0.0
+		r.roll_v = 0.0
+		r.pitch = 0.0
+		r.pitch_v = 0.0
+	var trick := 0.0
 	if r.trick > 0.0:
-		roll = TAU * (1.0 - r.trick / 0.55)
-	r.model.chassis.basis = Basis(Vector3.BACK, roll) * Basis.from_scale(r.size)
+		trick = TAU * (1.0 - r.trick / 0.55)
+	r.model.chassis.basis = Basis(Vector3.BACK, trick - r.roll) * Basis(Vector3.RIGHT, r.pitch) * Basis.from_scale(r.size)
+	r.model.chassis.position = Vector3(0.0, absf(r.roll) * 0.45, 0.0)      # (the low side of a banked craft stays off the deck)
 	root.visible = r.ghost <= 0.0 or fmod(Game.time * 14.0, 1.0) > 0.35
 	if r.jets != null:
-		var load := clampf(r.controls.throttle * 0.6 + maxf(0.0, r.car.speed) / RaceCar.V_TOP * 0.4, 0.0, 1.0)
-		r.jets.drive(0.0 if r.car.wrecked else load * 0.8 + (0.06 if on else 0.0), r.car.boost_amt * (1.5 if r.over > 0.0 else 1.0), Game.time)
+		var load := clampf(r.controls.throttle * 0.6 + maxf(0.0, car.speed) / RaceCar.V_TOP * 0.4, 0.0, 1.0)
+		r.jets.drive(0.0 if car.wrecked else load * 0.8 + (0.06 if on else 0.0), car.boost_amt * (1.5 if r.over > 0.0 else 1.0), Game.time)
 
 
 func _update_riders(dt: float) -> void:
@@ -1037,33 +1201,60 @@ func _update_riders(dt: float) -> void:
 	_crew.update(Game.time, dt, _steer_seen)
 
 
+## The chase camera (rebuilt 2026-11-21: it was welded to the craft, high and far back, so nothing showed weight or speed). It looks along
+## the way the craft is GOING more than the way it points and comes round with a lag, so in a bend the craft swings in the frame and shows
+## its flank, and in a drift you see down the road with the nose hanging inside. It looks into the bend, rolls with the side pull, lets the
+## craft pull away under power and closes up under the brakes, is thrown back when a boost lights, dips on a hard landing, and widens with speed.
 func _update_camera(dt: float, real: float) -> void:
 	var me := _driver.car
-	_cam_shake = move_toward(_cam_shake, 0.0, real * 2.2)
+	_cam_shake = move_toward(_cam_shake, 0.0, real * 2.4)
+	_cam_kick = move_toward(_cam_kick, 0.0, real * 2.2)
+	_cam_dip = move_toward(_cam_dip, 0.0, real * 3.5)
 	var road_up := me.road.basis.y if me.on_road or me.pads_down > 0 else Vector3.UP
-	var vdir := me.vel.normalized() if me.vel.length() > 8.0 else me.basis.z
-	var heading := me.basis.z * 0.45 + vdir * 0.55
+	var v := me.vel.length()
+	var vdir := me.vel / v if v > 8.0 else me.basis.z
+	var heading := vdir * 0.72 + me.basis.z * 0.28
 	if _cam_snap:
 		_cam_up = road_up
 		_cam_fwd = me.basis.z
-	_cam_up = _cam_up.lerp(road_up, 1.0 - exp(-5.0 * real)).normalized()
-	heading = (heading - _cam_up * heading.dot(_cam_up)).normalized()
-	if heading.length_squared() < 0.5:
+		_cam_turn = 0.0
+		_cam_roll = 0.0
+		_cam_surge = 0.0
+		_cam_kick = 0.0
+		_cam_dip = 0.0
+		_cam_boost = 0.0
+	# (12/s on a magnetic deck since 2026-11-22: at 5/s it ran 60 degrees behind the Ceiling's and the Corkscrew's twists and swung under the deck)
+	_cam_up = _cam_up.lerp(road_up, 1.0 - exp(-(12.0 if me.mag else 5.0) * real)).normalized()
+	heading -= _cam_up * heading.dot(_cam_up)
+	if heading.length_squared() < 0.25:
 		heading = _cam_fwd
-	_cam_fwd = _cam_fwd.lerp(heading, 1.0 - exp(-7.0 * real)).normalized()
-	var pace := clampf(me.vel.length() / RaceCar.V_BOOST, 0.0, 1.15)
-	var dist := 6.4 + pace * 1.8 + boost * 1.4
-	var height := 2.0 + pace * 0.3
+	_cam_fwd = _cam_fwd.lerp(heading.normalized(), 1.0 - exp(-CAM_TURN * real)).normalized()
+	var left := _cam_up.cross(_cam_fwd).normalized()
+	var grounded := me.pads_down > 0 and not me.wrecked
+	_cam_turn = U.damp(_cam_turn, me.turn if grounded else 0.0, 4.0, real)
+	_cam_roll = U.damp(_cam_roll, clampf(me.lat_g / 100.0, -1.0, 1.0) * 0.06 if grounded else 0.0, 5.0, real)
+	_cam_surge = U.damp(_cam_surge, clampf(me.long_g, -60.0, 40.0) * 0.012 if grounded else 0.0, 5.0, real)
+	_cam_boost = U.damp(_cam_boost, boost, 7.0, real)
+	var pace := clampf(v / RaceCar.V_TOP, 0.0, 1.4)
+	var dist := CAM_BACK + minf(pace, 1.0) * 0.5 + _cam_surge + _cam_boost * 0.9 + _cam_kick * 1.3
+	var height := CAM_UP + minf(pace, 1.0) * 0.15 - _cam_dip * 0.5
 	var want := -_cam_fwd * dist + _cam_up * height
 	if _cam_snap:
 		_cam_off = want
 		_cam_snap = false
-	_cam_off = _cam_off.lerp(want, 1.0 - exp(-10.0 * real))
-	var hum := (pace * pace * 0.05 + boost * 0.05 + _cam_shake * 0.3) * Config.cam_shake
+	_cam_off = _cam_off.lerp(want, 1.0 - exp(-12.0 * real))
+	# the rumble of speed, the roar of a boost, and whatever just hit: three sines a way, never a regular buzz
 	var t := Game.time
-	var shake := (me.basis.x * sin(t * 61.0) + _cam_up * sin(t * 47.0 + 1.3)) * hum
+	var amp := (pace * pace * 0.016 + _cam_boost * 0.03 + _cam_shake * _cam_shake * 0.42) * Config.cam_shake
+	var nx := sin(t * 37.1) + 0.6 * sin(t * 61.7 + 1.3) + 0.35 * sin(t * 97.3 + 4.1)
+	var ny := sin(t * 43.3 + 0.7) + 0.6 * sin(t * 71.9 + 2.9) + 0.35 * sin(t * 113.0 + 5.3)
+	var shake := (left * nx + _cam_up * ny) * (amp / 1.95)
+	# in the air the view tips down the arc, so the landing is in sight
+	var drop := clampf(vdir.dot(_cam_up), -0.6, 0.4) * (4.5 if me.pads_down == 0 else 1.5)
 	camera.pos = me.pos + _cam_off + shake
-	camera.look = me.pos + _cam_fwd * 7.5 + _cam_up * 1.1
-	camera.up = _cam_up
-	var fov_want := 64.0 + pace * 22.0 + boost * 9.0
-	camera.fov = fov_want if camera.fov < 1.0 else U.damp(camera.fov, fov_want, 6.0, real)
+	camera.look = me.pos + _cam_fwd * 10.0 + left * (_cam_turn * 1.5) + _cam_up * (0.85 + drop) + shake * 0.5
+	camera.up = (_cam_up + left * _cam_roll).normalized()
+	var fov_want := 64.0 + pow(minf(pace, 1.0), 1.5) * 16.0 + maxf(0.0, pace - 1.0) * 34.0 + _cam_boost * 6.0
+	camera.fov = fov_want if camera.fov < 1.0 else U.damp(camera.fov - _cam_fov_kick, fov_want, 5.0, real)
+	_cam_fov_kick = _cam_kick * 7.0
+	camera.fov = minf(camera.fov + _cam_fov_kick, 112.0)

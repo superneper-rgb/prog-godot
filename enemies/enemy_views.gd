@@ -16,6 +16,12 @@ func add_batch(bt: RigidBatch) -> void:
 		bt.warm()
 
 
+## The end of a level's loading (fx/fight_warm.gd)
+func warm_draw(on: bool) -> void:
+	for bt in _batches:
+		bt.warm_draw(on)
+
+
 ## JS fx.setup(combat): a view for every robot the level's combat already holds (the range robots Combat builds itself).
 func setup(en: Enemies) -> void:
 	# JS warms one of every kind at load, so a level that spawns one mid-play does not build its textures or compile its shaders then
@@ -69,6 +75,10 @@ func add_for(rb: Robot) -> void:
 		bv = MarrowWardenView.new(rb)
 	elif rb is BriarDervish:
 		bv = BriarDervishView.new(rb)
+	elif rb is Whirligig:
+		bv = WhirligigView.new(rb)
+	elif rb is Snapstilt:
+		bv = SnapstiltView.new(rb)
 	elif rb is Tethered:
 		bv = TetheredView.new(rb)
 	elif rb is Taken:
@@ -81,6 +91,8 @@ func add_for(rb: Robot) -> void:
 		bv = NightAssassinView.new(rb)
 	elif rb is Phoniworm:
 		bv = PhoniwormView.new(rb)
+	elif rb is WorkerBot:
+		bv = WorkerBotView.new(rb)
 	else:
 		bv = DroneView.new(rb) if rb.drone else RobotView.new(rb)
 	var bt: Variant = bv.get(&"batch")

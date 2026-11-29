@@ -36,6 +36,7 @@ var _camera_b := Basis.IDENTITY
 var _i_core: FX.InstList
 var _i_scorch: FX.InstList
 var _i_ring: FX.InstList
+var _i_plume: FX.InstList
 var _i_fire: FX.InstList
 var _i_dust: FX.InstList
 var _i_streak: FX.InstList
@@ -90,11 +91,22 @@ func _ready() -> void:
 	var ring_mat := ShaderMaterial.new()
 	ring_mat.shader = GROUND_FIRE
 	_i_ring = FX.InstList.new(self, floor_plane, ring_mat, 3, "flail ground fire", true)
-	_i_fire = FX.InstList.new(self, quad, _tex_mat(TEX_ADD, "flail_flame"), 144, "flail flames")
-	_i_dust = FX.InstList.new(self, quad, _tex_mat(TEX_MIX, "flail_dust"), 156, "flail dust")
+	var plume_cyl := CylinderMesh.new()
+	plume_cyl.top_radius = 0.72
+	plume_cyl.bottom_radius = 0.24
+	plume_cyl.height = 1.0
+	plume_cyl.radial_segments = 14
+	plume_cyl.rings = 1
+	plume_cyl.cap_top = false
+	plume_cyl.cap_bottom = false
+	var plume_mat := ShaderMaterial.new()
+	plume_mat.shader = FX.PLAIN_ADD
+	_i_plume = FX.InstList.new(self, plume_cyl, plume_mat, 6, "flail plume")
+	_i_fire = FX.InstList.new(self, quad, _tex_mat(TEX_ADD, "flail_flame"), 192, "flail flames")
+	_i_dust = FX.InstList.new(self, quad, _tex_mat(TEX_MIX, "flail_dust"), 192, "flail dust")
 	var add_mat := ShaderMaterial.new()
 	add_mat.shader = FX.PLAIN_ADD
-	_i_streak = FX.InstList.new(self, box, add_mat, 96, "flail streaks")
+	_i_streak = FX.InstList.new(self, box, add_mat, 144, "flail streaks")
 	var shard := StandardMaterial3D.new()
 	shard.vertex_color_use_as_albedo = true
 	shard.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
@@ -281,18 +293,37 @@ func _from_up(d: Vector3) -> Quaternion:
 func event(e: Dictionary, sfx: Sfx, wv: Variant) -> void:
 	if str(e.t) == "flail_swing":
 		sfx.play("flailWhoosh")
+		sfx.play("whoosh", {"stage": 3})
 		return
 	if str(e.t) != "flail_impact":
 		return
 	var pp := Vector3(e.x, e.y, e.z)
 	var hits: int = e.get("hits", 0)
-	sfx.play_at("flailSlam", pp.x, pp.y, pp.z, {"range": 80.0, "k": 1.0 if hits > 0 else 0.8})
+	var hit_k := 1.0 if hits > 0 else 0.85
+	# Heavy layered explosive impact: metallic mace crunch + big fiery explosion boom + low concussive shockwave thump
+	sfx.play_at("flailSlam", pp.x, pp.y, pp.z, {"range": 85.0, "k": hit_k})
+	var boom_clip := sfx.voice_clip("weaponRocketImpact")
+	if boom_clip != null:
+		sfx.clip_at(boom_clip, pp.x, pp.y, pp.z, {"gain": 0.95 * hit_k, "rate": 1.08 + randf() * 0.08, "duration": 1.5, "fade": 0.5, "wet": 0.34, "range": 95.0, "ref": 7.0})
+	var thump_takes := sfx._takes("bellows")
+	if not thump_takes.is_empty():
+		var thump: AudioStream = thump_takes[randi() % thump_takes.size()]
+		sfx.clip_at(thump, pp.x, pp.y, pp.z, {"gain": 0.55 * hit_k, "rate": 0.82 + randf() * 0.06, "wet": 0.25, "range": 85.0, "ref": 6.0})
 	_v_impact(e, sfx)
 	_impact_spawn(e)
-	fx.light.position = pp + Vector3(0, 0.25, 0)
-	fx.light_t = 0.13
-	fx.vertical_shake_t = 0.1
-	fx.vertical_shake = 0.15 if hits > 0 else 0.12
+	# Volumetric fireball dome + shockwave ring right at impact (matches Deadlocked's blazing central dome)
+	var es: float = e.get("s", 1.0)
+	if es == 0.0:
+		es = 1.0
+	var blast_p := Vector3(pp.x, float(e.get("ground_y", pp.y)) + 0.18 * es, pp.z) if e.get("ground_y") != null else pp
+	fx._boom(fx._b_core, blast_p, 1.55 * es, 0.36, 0, fx._c(0xfff6c8), 1.0)
+	fx._boom(fx._b_fire, blast_p, 2.35 * es, 0.52, 1, fx._c(0xff7e1a), 0.95)
+	fx._boom(fx._b_ring, blast_p, 3.1 * es, 0.45, 2, fx._c(0xffc966), 0.9)
+	fx.light.position = blast_p + Vector3(0, 0.75 * es, 0)
+	fx.light_t = 0.26
+	fx.shake = maxf(fx.shake, 0.58 if hits > 0 else 0.42)
+	fx.vertical_shake_t = 0.16
+	fx.vertical_shake = 0.26 if hits > 0 else 0.20
 	if wv != null:
 		wv.fire("flail", 1.0)
 
@@ -321,7 +352,7 @@ func _impact_spawn(e: Dictionary) -> void:
 	var es: float = e.get("s", 1.0)
 	it.s = es if es != 0.0 else 1.0
 	var er: float = e.get("radius", 2.25)
-	it.radius = (er if er != 0.0 else 2.25) * 1.25
+	it.radius = (er if er != 0.0 else 2.25) * 1.55
 	_serial += 1
 	it.seed_ = _serial * 2.39996
 	it.pos = Vector3(e.x, e.ground_y, e.z)
@@ -348,6 +379,7 @@ func _impact_flush() -> void:
 	_i_core.finish()
 	_i_scorch.finish()
 	_i_ring.finish()
+	_i_plume.finish()
 	_i_fire.finish()
 	_i_dust.finish()
 	_i_streak.finish()
@@ -361,52 +393,79 @@ func _floor_xf(it: Impact, y: float, sc: float) -> Transform3D:
 func _impact_draw(it: Impact) -> void:
 	var t := it.t
 	var s := it.s
-	var u := clampf(t / 0.52, 0.0, 1.0)
-	var radius := s * (0.30 + it.radius * (1.0 - (1.0 - u) * (1.0 - u)))
-	if t < 0.075:
-		_i_core.add(_floor_xf(it, 0.045, s * (1.0 + t * 10.0)), Color(1, 1, 1, maxf(0.0, 1.0 - t / 0.075)))
-	if t < 0.52:
-		_i_ring.add_custom(_floor_xf(it, 0.025, radius * 2.54), Color.WHITE, Color(t, 1.05 * pow(1.0 - u, 0.72), it.seed_, 0.0))
+	var u := clampf(t / 0.68, 0.0, 1.0)
+	var radius := s * (0.35 + it.radius * (1.0 - (1.0 - u) * (1.0 - u)))
+	if t < 0.14:
+		var cu := t / 0.14
+		_i_core.add(_floor_xf(it, 0.05, s * (1.35 + t * 14.0)), Color(1.0, 0.96, 0.80, maxf(0.0, pow(1.0 - cu, 0.7))))
+	if t < 0.68:
+		_i_ring.add_custom(_floor_xf(it, 0.025, radius * 2.65), Color.WHITE, Color(t, 1.25 * pow(1.0 - u, 0.65), it.seed_, 0.0))
+	if t < 0.30:
+		# Translucent cyan-white vertical energy column rising from the impact center (Deadlocked flail discharge)
+		var pu := t / 0.30
+		var ph := s * (0.6 + 3.4 * (1.0 - (1.0 - pu) * (1.0 - pu)))
+		var pr := s * (0.45 + pu * 0.75)
+		var pa := pow(1.0 - pu, 1.15)
+		_i_plume.add(Transform3D(Basis.from_scale(Vector3(pr, ph, pr)), it.pos + Vector3(0.0, ph * 0.5, 0.0)), Color(fx._c(0x9cecff), pa * 0.52))
+		_i_plume.add(Transform3D(Basis.from_scale(Vector3(pr * 0.45, ph * 1.15, pr * 0.45)), it.pos + Vector3(0.0, ph * 0.55, 0.0)), Color(fx._c(0xf2fcff), pa * 0.68))
 	if t < 4.0:
-		_i_scorch.add(_floor_xf(it, 0.018, 2.0 * s), Color(1, 1, 1, 0.48 * (1.0 - clampf((t - 1.5) / 2.5, 0.0, 1.0))))
+		_i_scorch.add(_floor_xf(it, 0.018, 2.55 * s), Color(1, 0.92, 0.88, 0.58 * (1.0 - clampf((t - 1.6) / 2.4, 0.0, 1.0))))
 	var pos := it.pos
-	if t < 0.52:
-		var fire_col := fx._c(0xffb878)
+	if t < 0.68:
+		var hot_fire := fx._c(0xffd268)
+		var deep_fire := fx._c(0xff5a12)
+		var fire_col := hot_fire.lerp(deep_fire, pow(u, 0.65))
+		for i in 64:
+			var inner := i >= 48
+			var a := float(i) / (16.0 if inner else 48.0) * TAU + it.seed_ + (0.37 if inner else 0.0)
+			var lobe := 1.0 + 0.055 * sin(a * 11.0 + it.seed_) + 0.03 * sin(a * 23.0 - it.seed_)
+			var r := radius * (0.42 + 0.25 * _noise(i + 17.0) if inner else lobe * (0.94 + _noise(i + 9.0) * 0.10))
+			var size := s * (0.62 + _noise(i + 3.0) * 0.72) * (0.78 + 0.34 * sin(u * PI))
+			var fl := sin(t * 36.0 + i * 7.0)
+			var flicker := 0.70 + 0.30 * fl * fl
+			var b := _camera_b * Basis(Vector3(0, 0, 1), (_noise(i + 201.0) - 0.5) * 0.8)
+			var h_scale := 1.15 if inner else 0.84
+			var y_off := size * (0.42 if inner else 0.28) + 0.03 * s
+			_i_fire.add(Transform3D(b.scaled_local(Vector3(size * 1.75, size * h_scale, 1.0)), pos + Vector3(cos(a) * r, y_off, sin(a) * r)), Color(hot_fire if inner else fire_col, pow(1.0 - u, 0.58) * flicker * (0.95 if inner else 0.92)))
+	if t < 1.15:
+		var du := clampf(t / 1.15, 0.0, 1.0)
+		var dust_r := radius + s * du * 0.95
+		var dust_outer := fx._c(0xc9a87c)
+		var dust_inner := fx._c(0x9e7d58)
+		for i in 64:
+			var outer := i < 44
+			var a := float(i) / (44.0 if outer else 20.0) * TAU + it.seed_ + _noise(i + 40.0) * 0.16
+			var r := dust_r * (0.92 + _noise(i + 49.0) * 0.16) if outer else dust_r * sqrt(_noise(i + 71.0)) * 0.78
+			var size := s * (0.95 + _noise(i + 60.0) * 0.95) * (0.68 + du * 0.85)
+			var lift := 0.32 if outer else 0.58
+			var b := _camera_b * Basis(Vector3(0, 0, 1), (_noise(i + 260.0) - 0.5) * 0.65 + t * (_noise(i + 261.0) - 0.5) * 1.2)
+			_i_dust.add(Transform3D(b.scaled_local(Vector3(size * 1.60, size * (0.78 if outer else 1.05), 1.0)), pos + Vector3(cos(a) * r, s * (0.16 + sin(du * PI) * lift), sin(a) * r)), Color(dust_outer if outer else dust_inner, (0.92 if outer else 0.68) * pow(1.0 - du, 1.1)))
+	if t < 1.15:
+		var hot_c := fx._c(0xfff8dc) * fx._c(0xfff3c8)
+		var cool_c := fx._c(0xff7818) * fx._c(0xfff3c8)
 		for i in 48:
-			var a := float(i) / 48.0 * TAU + it.seed_
-			var lobe := 1.0 + 0.045 * sin(a * 11.0 + it.seed_) + 0.025 * sin(a * 23.0 - it.seed_)
-			var r := radius * lobe * (0.97 + _noise(i + 9.0) * 0.06)
-			var size := s * (0.45 + _noise(i + 3.0) * 0.55) * (0.78 + 0.22 * sin(u * PI))
-			var fl := sin(t * 32.0 + i * 7.0)
-			var flicker := 0.65 + 0.35 * fl * fl
-			var b := _camera_b * Basis(Vector3(0, 0, 1), (_noise(i + 201.0) - 0.5) * 0.7)
-			_i_fire.add(Transform3D(b.scaled_local(Vector3(size * 1.65, size * 0.66, 1.0)), pos + Vector3(cos(a) * r, size * 0.23 + 0.025 * s, sin(a) * r)), Color(fire_col, pow(1.0 - u, 0.65) * flicker * 0.85))
-	if t < 0.95:
-		var du := clampf(t / 0.95, 0.0, 1.0)
-		var dust_r := radius + s * du * 0.48
-		for i in 52:
-			var outer := i < 36
-			var a := float(i) / (36.0 if outer else 16.0) * TAU + it.seed_ + _noise(i + 40.0) * 0.14
-			var r := dust_r * (0.94 + _noise(i + 49.0) * 0.12) if outer else dust_r * sqrt(_noise(i + 71.0)) * 0.74
-			var size := s * (0.8 + _noise(i + 60.0) * 0.8) * (0.65 + du * 0.75)
-			var lift := 0.23 if outer else 0.43
-			var b := _camera_b * Basis(Vector3(0, 0, 1), (_noise(i + 260.0) - 0.5) * 0.55 + t * (_noise(i + 261.0) - 0.5))
-			_i_dust.add(Transform3D(b.scaled_local(Vector3(size * 1.45, size * (0.70 if outer else 0.95), 1.0)), pos + Vector3(cos(a) * r, s * (0.13 + sin(du * PI) * lift), sin(a) * r)), Color(1, 1, 1, (0.88 if outer else 0.60) * pow(1.0 - du, 1.15)))
-	if t < 0.65:
-		var hot_c := fx._c(0xfff5d9) * fx._c(0xfff3c8)
-		var cool_c := fx._c(0xff701b) * fx._c(0xfff3c8)
-		for i in 32:
-			var hot := i < 20
-			var life := 0.17 + _noise(i + 81.0) * 0.1 if hot else 0.65
+			var hot := i < 24
+			var life := (0.20 + _noise(i + 81.0) * 0.12) if hot else (0.70 + _noise(i + 83.0) * 0.45)
+			if t >= life:
+				continue
 			var fade := maxf(0.0, 1.0 - t / life)
-			var a := float(i) / 32.0 * TAU + it.seed_
-			var speed := 6.0 + _noise(i + 90.0) * 8.0 if hot else 1.4 + _noise(i + 90.0) * 3.5
-			var r := s * (0.15 + speed * t)
-			var dir := Vector3(cos(a), 0.12 + _noise(i + 100.0) * 0.4, sin(a)).normalized()
-			var side := Vector3.UP.cross(dir).normalized()
-			var b := Basis(side, dir.cross(side), dir)
-			var sz: float = s * (0.3 + _noise(i + 80.0) * 0.6 if hot else 0.05) * fade
-			_i_streak.add(Transform3D(b.scaled_local(Vector3(0.018 * s, 0.018 * s, maxf(sz, 0.0001))), pos + Vector3(cos(a) * r, s * maxf(0.05, 0.1 + dir.y * speed * t - 8.0 * t * t), sin(a) * r)), Color(hot_c if hot else cool_c, fade))
+			var a := float(i) / 48.0 * TAU + it.seed_
+			if hot:
+				var speed := 7.5 + _noise(i + 90.0) * 9.5
+				var r := s * (0.15 + speed * t)
+				var dir := Vector3(cos(a), 0.14 + _noise(i + 100.0) * 0.45, sin(a)).normalized()
+				var side := Vector3.UP.cross(dir).normalized()
+				var b := Basis(side, dir.cross(side), dir)
+				var sz: float = s * (0.42 + _noise(i + 80.0) * 0.72) * fade
+				_i_streak.add(Transform3D(b.scaled_local(Vector3(0.024 * s, 0.024 * s, maxf(sz, 0.0001))), pos + Vector3(cos(a) * r, s * maxf(0.06, 0.12 + dir.y * speed * t - 7.5 * t * t), sin(a) * r)), Color(hot_c, fade))
+			else:
+				# Upward-drifting glowing orange embers that linger as the smoke clears
+				var speed := 1.4 + _noise(i + 90.0) * 3.8
+				var r := s * (0.25 + speed * (1.0 - exp(-t * 2.2)) / 2.2)
+				var swirl := a + t * (0.9 if (i % 2) == 0 else -0.9)
+				var rise := s * (0.18 + (1.4 + _noise(i + 105.0) * 2.2) * t)
+				var sz := s * (0.045 + _noise(i + 82.0) * 0.045) * (0.4 + 0.6 * fade)
+				_i_streak.add(Transform3D(Basis.from_scale(Vector3(sz, sz, sz)), pos + Vector3(cos(swirl) * r, rise, sin(swirl) * r)), Color(cool_c, fade))
 	if t < 1.1:
 		var shard_c := fx._c(0x655a48)
 		for i in 20:
@@ -433,13 +492,13 @@ func _trail_clear() -> void:
 
 func _trail_update(dt: float, F: FlailSim.State, head: Vector3, camera: Camera3D) -> void:
 	_trail_time += dt
-	const LIFE := 0.22
+	const LIFE := 0.26
 	while not _trail_pts.is_empty() and _trail_time - float(_trail_pts[0][1]) > LIFE:
 		_trail_pts.pop_front()
-	var moving: bool = (F.st == "accel" and F.elapsed > 0.31) or (F.st == "impact" and F.elapsed <= 0.45)
+	var moving: bool = (F.st == "accel" and F.elapsed > 0.20) or (F.st == "impact" and F.elapsed <= 0.47)
 	if moving and dt > 0.0 and (_trail_pts.is_empty() or (_trail_pts[-1][0] as Vector3).distance_squared_to(head) > 0.001):
 		_trail_pts.append([head, _trail_time])
-		if _trail_pts.size() > 24:
+		if _trail_pts.size() > 28:
 			_trail_pts.pop_front()
 	_trail_mi.visible = _trail_pts.size() > 1
 	if not _trail_mi.visible:
@@ -452,9 +511,10 @@ func _trail_update(dt: float, F: FlailSim.State, head: Vector3, camera: Camera3D
 		var ap: Vector3 = _trail_pts[i][0]
 		var prev: Vector3 = _trail_pts[maxi(0, i - 1)][0]
 		var next_: Vector3 = _trail_pts[mini(n - 1, i + 1)][0]
-		var side := (eye - ap).cross(next_ - prev).normalized() * (0.18 * F.s)
+		var u := float(i) / maxf(1.0, float(n - 1))
 		var al := maxf(0.0, 1.0 - (_trail_time - float(_trail_pts[i][1])) / LIFE)
-		var u := float(i) / 23.0
+		var width := (0.14 + 0.26 * u) * F.s
+		var side := (eye - ap).cross(next_ - prev).normalized() * width
 		_trail.surface_set_color(Color(1, 1, 1, al))
 		_trail.surface_set_uv(Vector2(u, 0.0))
 		_trail.surface_add_vertex(ap - side)

@@ -1,6 +1,6 @@
 class_name OmDraw
 extends RefCounted
-## THE DRAW (JS draw.js): every few seconds the siphon pulls on Juniper and the whole plant browns out. One clock for the level: warn (lights stutter, conductors glow amber, the whine climbs) -> surge (power drops to emergency, arcs crawl over every live deck and arc plate and shock whatever metal stands on them) -> recover. It drives omni_power (every lamp, screen and window in the level), the layout's lights and cones, and hands phase changes to the level. Robots on a live plate during a surge take a big hit; drones fly over it, and FOINT goons wear rubber boots. PROG on one gets thrown. A deck with disc: [x, z, r] is round (the containment floor during the cuff surges).
+## THE DRAW (JS draw.js): every few seconds the siphon pulls on Juniper and the whole plant browns out. One clock for the level: warn (lights stutter, conductors glow amber, the whine climbs) -> surge (power drops to emergency, arcs crawl over every live deck and arc plate and shock whatever metal stands on them) -> recover. It drives omni_power (every lamp, screen and window in the level), the layout's lights and cones, and hands phase changes to the level. Robots on a live plate during a surge take a big hit; drones fly over it, and FOINT goons wear rubber boots. PROG on one gets thrown. A deck with disc: [x, z, r] is round (it was the containment floor during the cuff surges; since 2026-11-20 nothing in the drum is ever live, and no round deck is in use).
 
 const WARN := 1.7
 const SURGE := 1.35

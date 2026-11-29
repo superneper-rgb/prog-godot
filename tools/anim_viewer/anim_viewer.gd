@@ -706,7 +706,10 @@ func _drive(dt: float) -> void:
 			P.mode = &"ladder"
 			P.y = fmod(t * 0.9, 2.4)
 			P.lad_ph = P.y / (2.0 * RUNG)      # (one cycle = two rungs, as Player._ladder_step)
-			P.ladder = {"x": 0.0, "z": 0.45, "fx": 0.0, "fz": 1.0, "top": 5.0}
+			var lad := World.Ladder.new()
+			lad.z = 0.45
+			lad.top = 5.0
+			P.ladder = lad
 		"wall_r", "wall_l":
 			kind = action
 			var wr := Player.WallRun.new()

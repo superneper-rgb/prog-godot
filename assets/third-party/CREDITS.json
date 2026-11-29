@@ -1797,5 +1797,179 @@
   "url": "https://commons.wikimedia.org/wiki/File:Land_ocean_ice_2048.jpg",
   "license": "Public domain (NASA)",
   "used": "Earth in the FOINT Pervert Palace mission's space shot (levels/palace)"
+ },
+ "polyhaven/rough_wood/textures": {
+  "source": "polyhaven",
+  "id": "rough_wood",
+  "kind": "textures",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/rough_wood",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/damp_sand/textures": {
+  "source": "polyhaven",
+  "id": "damp_sand",
+  "kind": "textures",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/damp_sand",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/gravel_floor_02/textures": {
+  "source": "polyhaven",
+  "id": "gravel_floor_02",
+  "kind": "textures",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/gravel_floor_02",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/brown_mud_03/textures": {
+  "source": "polyhaven",
+  "id": "brown_mud_03",
+  "kind": "textures",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/brown_mud_03",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/cement_bag/cement_bag.gltf": {
+  "source": "polyhaven",
+  "id": "cement_bag",
+  "kind": "model",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/cement_bag",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/flood_lights/flood_lights.gltf": {
+  "source": "polyhaven",
+  "id": "flood_lights",
+  "kind": "model",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/flood_lights",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/portable_generator/portable_generator.gltf": {
+  "source": "polyhaven",
+  "id": "portable_generator",
+  "kind": "model",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/portable_generator",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/metal_toolbox/metal_toolbox.gltf": {
+  "source": "polyhaven",
+  "id": "metal_toolbox",
+  "kind": "model",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/metal_toolbox",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/power_box_01/power_box_01.gltf": {
+  "source": "polyhaven",
+  "id": "power_box_01",
+  "kind": "model",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/power_box_01",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/security_light/security_light.gltf": {
+  "source": "polyhaven",
+  "id": "security_light",
+  "kind": "model",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/security_light",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/sledgehammer_01/sledgehammer_01.gltf": {
+  "source": "polyhaven",
+  "id": "sledgehammer_01",
+  "kind": "model",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/sledgehammer_01",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/rusted_spade_01/rusted_spade_01.gltf": {
+  "source": "polyhaven",
+  "id": "rusted_spade_01",
+  "kind": "model",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/rusted_spade_01",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/metal_jerrycan/metal_jerrycan.gltf": {
+  "source": "polyhaven",
+  "id": "metal_jerrycan",
+  "kind": "model",
+  "license": "CC0",
+  "url": "https://polyhaven.com/a/metal_jerrycan",
+  "used": "the FOINT Pervert Palace construction site (levels/palace)"
+ },
+ "polyhaven/blue_metal_plate/textures": {
+  "source": "polyhaven",
+  "title": "blue_metal_plate",
+  "url": "https://polyhaven.com/a/blue_metal_plate",
+  "license": "CC0",
+  "author": "Poly Haven",
+  "mods": {
+   "use": "FOINT WAREHOUSE surfaces (levels/foint_warehouse), 1k maps tiled in metres under uf_surface.gdshader"
+  }
+ },
+ "polyhaven/box_profile_metal_sheet/textures": {
+  "source": "polyhaven",
+  "title": "box_profile_metal_sheet",
+  "url": "https://polyhaven.com/a/box_profile_metal_sheet",
+  "license": "CC0",
+  "author": "Poly Haven",
+  "mods": {
+   "use": "FOINT WAREHOUSE surfaces (levels/foint_warehouse), 1k maps tiled in metres under uf_surface.gdshader"
+  }
+ },
+ "polyhaven/concrete_floor_painted/textures": {
+  "source": "polyhaven",
+  "title": "concrete_floor_painted",
+  "url": "https://polyhaven.com/a/concrete_floor_painted",
+  "license": "CC0",
+  "author": "Poly Haven",
+  "mods": {
+   "use": "FOINT WAREHOUSE surfaces (levels/foint_warehouse), 1k maps tiled in metres under uf_surface.gdshader"
+  }
+ },
+ "polyhaven/concrete_panels/textures": {
+  "source": "polyhaven",
+  "title": "concrete_panels",
+  "url": "https://polyhaven.com/a/concrete_panels",
+  "license": "CC0",
+  "author": "Poly Haven",
+  "mods": {
+   "use": "FOINT WAREHOUSE surfaces (levels/foint_warehouse), 1k maps tiled in metres under uf_surface.gdshader"
+  }
+ },
+ "polyhaven/metal_grate_rusty/textures": {
+  "source": "polyhaven",
+  "title": "metal_grate_rusty",
+  "url": "https://polyhaven.com/a/metal_grate_rusty",
+  "license": "CC0",
+  "author": "Poly Haven",
+  "mods": {
+   "use": "FOINT WAREHOUSE surfaces (levels/foint_warehouse), 1k maps tiled in metres under uf_surface.gdshader"
+  }
+ },
+ "polyhaven/metal_plate/textures": {
+  "source": "polyhaven",
+  "title": "metal_plate",
+  "url": "https://polyhaven.com/a/metal_plate",
+  "license": "CC0",
+  "author": "Poly Haven",
+  "mods": {
+   "use": "FOINT WAREHOUSE surfaces (levels/foint_warehouse), 1k maps tiled in metres under uf_surface.gdshader"
+  }
+ },
+ "polyhaven/painted_metal_shutter/textures": {
+  "source": "polyhaven",
+  "title": "painted_metal_shutter",
+  "url": "https://polyhaven.com/a/painted_metal_shutter",
+  "license": "CC0",
+  "author": "Poly Haven",
+  "mods": {
+   "use": "FOINT WAREHOUSE surfaces (levels/foint_warehouse), 1k maps tiled in metres under uf_surface.gdshader"
+  }
  }
 }

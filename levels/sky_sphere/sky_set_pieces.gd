@@ -114,7 +114,7 @@ func tick(dt: float) -> void:
 			h = lerpf(HEAD_DOWN, HEAD_UP, smoothstep(0.8, 1.0, c))
 		if hd.h > 0.6 and h <= 0.6:
 			Game.fx.sparks(hd.base * Vector3((hd.u0 + hd.u1) * 0.5, 0.3, 0.0), 14, 8.0, hd.base.basis.y, 0xffb060)
-			race.cue_near(SkyDriveFx.Cue.CRASH, hd.base.origin)
+			race.cue_at(SkyDriveFx.Cue.CRUSHER, hd.base * Vector3((hd.u0 + hd.u1) * 0.5, 0.5, 0.0))
 		hd.h = h
 		hd.node.transform = Transform3D(hd.base.basis, hd.base * Vector3((hd.u0 + hd.u1) * 0.5, h + 0.9, 0.0))
 		hd.beacon.material_override = _beacon_on if (c > 0.38 and c < 0.62 and fmod(t * 8.0, 1.0) < 0.5) else _beacon_off
@@ -149,7 +149,7 @@ func _collide() -> void:
 				if hd.h > 1.7:
 					continue
 				var l := hd.base.affine_inverse() * car.pos
-				if absf(l.z) < 2.4 + car.half.z * 0.6 and l.x > hd.u0 - car.half.x * 0.6 and l.x < hd.u1 + car.half.x * 0.6 and l.y < hd.h + 1.6:
+				if absf(l.z) < 2.4 + car.half.z * 0.6 and l.x > hd.u0 - car.half.x * 0.6 and l.x < hd.u1 + car.half.x * 0.6 and l.y < hd.h + 1.6 and l.y > -3.0:      # (no floor on it: a craft on a road far below a press was crushed)
 					race.crash(r, "CRUSHED")
 		for g: Girder in _girders:
 			if not (g.falling or g.down):
@@ -188,6 +188,7 @@ func _collide() -> void:
 				car.stagger = maxf(car.stagger, 1.0)
 				car.pos += n * (BALL_R + car.half.x + 0.3 - d)
 				Game.fx.sparks(b.pos, 16, 9.0, n, 0xffb060)
+				race.cue_at(SkyDriveFx.Cue.BALL, b.pos)
 				race.cue_near(SkyDriveFx.Cue.CRASH, b.pos)
 			else:
 				race.crash(r, "WRECKING BALL")
@@ -290,7 +291,7 @@ func _poles() -> void:
 			break
 		var i := _course.index_at(s)
 		var side := 1.0 if k % 2 == 0 else -1.0
-		if p.mag[i] == 0 and p.deck[i] == 1:
+		if p.mag[i] == 0 and p.deck[i] == 1 and p.tube[i] == 0:
 			var fr := p.frames[i]
 			var edge := (p.wl[i] if side > 0.0 else p.wr[i]) + 0.9
 			var foot := fr * Vector3(side * edge, -0.2, 0.0)
@@ -304,7 +305,7 @@ func _poles() -> void:
 	SkyGeometry.boxes(self, SkyGeometry.light(SkyLook.SODIUM, 2.6), lamps)
 	SkyGeometry.boxes(self, SkyGeometry.light(SkyLook.WORK, 2.4), cold)
 	_billboards()
-	# burning barrels and a flare line at the start
+	# drums with road flares burning on them, at the start and the finish (red: the palette's one hot light. They were barrel fires in sodium orange.)
 	var fire: Array[Transform3D] = []
 	var drums: Array[Transform3D] = []
 	var fires: Array[float] = [12.0, 30.0, 52.0, 70.0]
@@ -317,18 +318,18 @@ func _poles() -> void:
 			drums.append(SkyGeometry.box_at(at, Vector3(0.9, 1.0, 0.9), fr.basis))
 			fire.append(SkyGeometry.box_at(at + fr.basis.y * 0.62, Vector3(0.7, 0.25, 0.7), fr.basis))
 	SkyGeometry.boxes(self, SkyLook.rust(), drums)
-	SkyGeometry.boxes(self, SkyGeometry.light(Color("ff6a1a"), 3.0), fire)
+	SkyGeometry.boxes(self, SkyLook.light(SkyLook.BEACON, 2.6), fire)
 	var glow := OmniLight3D.new()
-	glow.light_color = Color("ff7a2a")
-	glow.light_energy = 3.0
-	glow.omni_range = 40.0
+	glow.light_color = SkyLook.BEACON
+	glow.light_energy = 1.4
+	glow.omni_range = 34.0
 	glow.shadow_enabled = false
 	glow.position = _course.sample(30.0) * Vector3(0.0, 6.0, 0.0)
 	add_child(glow)
 	for s: float in [_course.finish_s - 20.0, _course.finish_s + 60.0]:
 		var sump := OmniLight3D.new()
-		sump.light_color = Color("ff5a1a")
-		sump.light_energy = 3.5
+		sump.light_color = SkyLook.BEACON
+		sump.light_energy = 1.8
 		sump.omni_range = 55.0
 		sump.shadow_enabled = false
 		sump.position = _course.sample(s) * Vector3(0.0, 8.0, 0.0)
@@ -381,7 +382,7 @@ func _crushers() -> void:
 	_beacon_off = SkyGeometry.light(Color("3a1410"), 1.0)
 	var head_mat := ShaderMaterial.new()
 	head_mat.shader = preload("res://levels/sky_sphere/sky_prop.gdshader")
-	head_mat.set_shader_parameter(&"paint", Color("c9a01a"))
+	head_mat.set_shader_parameter(&"paint", Color(0.85, 0.12, 0.08))      # danger is red here (was hazard yellow)
 	var frame: Array[Transform3D] = []
 	var lens := BoxMesh.new()
 	lens.size = Vector3(0.6, 0.4, 0.6)
@@ -464,7 +465,7 @@ func _collapse(k: int) -> void:
 	_gantry_fell[k] = true
 	var i := _course.gantries[k]
 	var fr := _course.frame(SkyCourse.MAIN, i)
-	race.cue_near(SkyDriveFx.Cue.CRASH, fr.origin)
+	race.cue_at(SkyDriveFx.Cue.COLLAPSE, fr * Vector3(0.0, GANTRY_H * 0.5, 0.0))
 	Game.fx.sparks(fr * Vector3(0.0, GANTRY_H, 0.0), 30, 12.0, null, 0xffb060)
 	# two of the truss pieces come down, never side by side, so there is always a way through (all of it blocked the whole road)
 	var pattern: Array = [[1, 3], [0, 3], [1, 4], [0, 2], [2, 4]].pick_random()
@@ -573,7 +574,7 @@ func _column_build() -> void:
 		stripes.mesh = band
 		var hazard := ShaderMaterial.new()
 		hazard.shader = preload("res://levels/sky_sphere/sky_prop.gdshader")
-		hazard.set_shader_parameter(&"paint", Color("e0a81c"))
+		hazard.set_shader_parameter(&"paint", Color(0.85, 0.12, 0.08))
 		stripes.material_override = hazard
 		stripes.transform = Transform3D(fr.basis, fr.origin + fr.basis.y * 1.3)
 		add_child(stripes)

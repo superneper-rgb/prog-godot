@@ -1,0 +1,9 @@
+{
+  "provider": "ElevenLabs",
+  "soundModel": "eleven_text_to_sound_v2",
+  "usedBy": "enemies/whirligig_view.gd (_play: gains there)",
+  "note": "Made 2026-11-26 by the Whirligig's builder; its prompts were lost with its session log in the F: drive drop. alert.wav came back holding text and was made again on 2026-11-27 (below): node tools/apis.mjs eleven sfx ... --seconds 0.9 --influence 0.55, decoded by tools/underfoint_audio/decode.mjs, lead-in trimmed, mono, peak 0.85 like the others.",
+  "effects": [
+    {"id": "alert", "seconds": 0.78, "use": "it spots you", "prompt": "A strange flying seed-pod creature, like a giant spinning maple key with an eye, noticing its prey: a quick rising woody whirr, a dry clicking rattle of husk staves and a short shrill reedy chirp. Single isolated creature call, no voice, no music."}
+  ]
+}

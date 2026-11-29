@@ -7,6 +7,7 @@ extends Robot
 ##   goint_guard     prison guard = the security job, with a flashlight (beam = the cone in world space, for stealth checks).
 ##   crew / crew_hod / foreman  the FOINT Pervert Palace's site crew (levels/palace, user 2026-11-19): hard hats and hi-vis on the security body. crew = the security job with a nail gun; crew_hod = the
 ##             hazmat job, but it lobs BRICKS (no puddle); foreman = the labcoat job: he runs for the site's air horn (the level's alarm spot) and the whole crew comes.
+##             They talk in recorded voices, one per man for life (FointGoonVoices, tools/crew_voice): the others babble their lines.
 ##   goint_adjuster  heavy, own job: armour and a blue energy shield. A shot that crosses the raised shield is soaked and drains it; empty, it overloads, down for a few seconds. A core hit takes full damage, anything else on the armour half. One-handed past a shield he is sloppy.
 ## The look lives in enemies/foint_goon_view.gd.
 
@@ -224,6 +225,7 @@ var move_t := 0.0
 var det_until := 0.0
 var det_off := 0.0
 var on_break := false                        # set by a level (OMNISPHERE's pad dockhand)
+var voice_id := ""                           # the site crew's recorded voice (FointGoonVoices), kept for life; "" = the babble
 var drag := 0.0
 var mouth_at: Variant = null                 # JS R.mouth
 var beam: Dictionary = {}                    # set by the view: the flashlight's cone, for stealth checks
@@ -278,11 +280,53 @@ func _init(w: World, p_id: int, p_x: float, p_z: float, p_y: float, o: Dictionar
 	bark_set = GOON_BARKS[costume]
 	speech = false
 	voice = 0.95 if role == "labcoat" else (0.4 if tank else 0.5 + randf() * 0.15)
+	var vs: Array[String] = FointGoonVoices.voices_for(costume)
+	if not vs.is_empty():
+		_take_voice(vs)
 	r = rr
 	h = hh
 	max = HAZ_HP if role == "hazmat" else (LAB_HP if role == "labcoat" else (ADJ_HP if tank else SEC_HP))
 	hp = max
 	_goon_init()
+
+
+## The site crew talk in recorded voices (user, 2026-11-20; they babbled before): one voice per crewman for life, the one fewest of the living crew use, a man
+## near him counting four times one further off, so neighbours rarely share one. Its lines take over his bark_set kind by kind (a kind it has none of keeps the
+## costume's babbled lines above), and a named voice names him (BIG LOU always sounds like Big Lou). The first one in loads every recording, at level load.
+func _take_voice(vs: Array[String]) -> void:
+	var best: Array[String] = []
+	var best_s := INF
+	for v in vs:
+		var s := 0.0
+		if Game.enemies != null:
+			for o: Robot in Game.enemies.robots:
+				var g := o as FointGoon
+				if g != null and not g.dead and g.voice_id == v:
+					s += 4.0 if U.hyp(g.x - x, g.z - z) < 30.0 else 1.0
+		if s < best_s - 0.01:
+			best_s = s
+			best.clear()
+		if s < best_s + 0.01:
+			best.append(v)
+	voice_id = best[randi() % best.size()]
+	var bs: Dictionary = (GOON_BARKS[costume] as Dictionary).duplicate()
+	bs.merge(FointGoonVoices.BARKS[voice_id] as Dictionary, true)
+	bark_set = bs
+	var nm := String((FointGoonVoices.VOICES[voice_id] as Array)[1])
+	if nm != "":
+		name = nm
+	if Game.sfx != null:
+		FointGoonVoices.warm(Game.sfx)
+
+
+## A level's cue: he says one of his recorded lines now (a FointGoonVoices id: a bark or a scripted line, e.g. "foreman_gate_04"), from where he stands, with its
+## subtitle and his jaw on it, over anything he was saying. sound false: only the jaw moves (a talk that plays the recording itself). False if there is no such line.
+func say_line(id: String, sound := true) -> bool:
+	var L: Dictionary = FointGoonVoices.line(id)
+	if L.is_empty() or E == null or E.barks == null:
+		return false
+	E.barks.say_now(self, L, sound)
+	return true
 
 
 func reset(first: bool) -> void:
@@ -1284,6 +1328,9 @@ func _alarm() -> Variant:
 func _raise_alarm() -> void:
 	alarm_done = true
 	E.push({"t": "goon_alarm", "id": id, "x": x, "y": y + 1.2, "z": z})
+	if bark_set.has("alarm"):      # the foreman's "Everybody up!" as he hits the horn (no other costume has the kind), whatever his last line's cooldown
+		bark_cd = 0.0
+		E.barks.say(self, "alarm")
 	if Game.sfx != null:
 		Game.sfx.play("alertBeep")
 	if E.on_goon_alarm.is_valid():

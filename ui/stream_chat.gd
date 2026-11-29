@@ -39,11 +39,27 @@ const MOODS := {
 	&"end": ["W STREAM (for the cameraman)", "the little guy is begging LMAO", "let him go unc", "best stream ever and its not even his", "cameraman spared him. aura +10000", "unfollowed sambo, followed the cameraman",
 		"THIS IS PEAK CONTENT", "scam fraud aka scum fuck aka sambo fenrir", "he said verified LMAO", "role model btw", "unc rolled his eyes so hard i felt it", "clip of the year", "o7 cameraman", "GG"],
 }
+## Played as Tommy (user, 2026-11-21: he is "his own weird thing", not an old man like Prog): the moods about the cameraman, his own
+const MOODS_T := {
+	&"prog": ["who is the cameraman bro looks like a tic tac", "cameraman built like a bowling pin", "LIL BRO", "the propeller hat is CRAZY", "does the hat actually spin", "lil bro is HIM",
+		"lil bro hasnt said one word", "silent cameraman is aura farming", "+1000 aura for not talking", "bro has no neck and still mogs sambo", "lil bro waddling into battle",
+		"cameraman's legs are like 4 inches", "who gave the tic tac a gun", "the bean got hands", "lil bro is locked in", "his face is two dots and hes still more expressive than sambo",
+		"propeller7 propeller7 propeller7", "the cameraman is carrying this stream", "is he a toy or a guy", "mewing so hard he lost his neck", "lil bro canthal tilt is just two dots LMAO",
+		"he blinked once and a toad fell off the scaffold"],
+	&"boss": ["GO LIL BRO GO", "PROPELLER SUPREMACY", "BEAN GOD", "camera guy is the real streamer now", "we ride with lil bro", "W CAMERAMAN", "break his little rich kid robot", "subscribed to the cameraman",
+		"shoot the gold part", "aim for the glowy bit", "scam fraud got a mech now LOL", "bought his way into a boss fight", "daddy's money cant buy aim", "imagine needing your parents to finish a stream",
+		"SCUM FUCK SCUM FUCK", "hes crying in the gold robot", "ITALIAN LEATHER LMAOOO", "mods ban sambo", "lil bro is NOT losing to a nepo baby", "jump the shockwave bro", "the mech has a little cupholder i bet",
+		"CAMERAMAN CAMERAMAN CAMERAMAN", "this is the best boss fight on WeFoint", "lil bro hasnt blinked once", "silent but violent", "mogged by a 3 foot bean LMAO", "sambo getting height mogged from BELOW"],
+	&"end": ["W STREAM (for the cameraman)", "the little guy is begging LMAO", "let him go lil bro", "best stream ever and its not even his", "cameraman spared him. aura +10000", "unfollowed sambo, followed the cameraman",
+		"THIS IS PEAK CONTENT", "scam fraud aka scum fuck aka sambo fenrir", "he said verified LMAO", "role model btw", "lil bro said nothing and won everything", "clip of the year", "o7 cameraman", "GG",
+		"the silence. the AURA.", "he called lil bro a keychain LMAO"],
+}
 
 var mood := &"start"
 var rate := 2.0                      # messages a second
 var viewers := 1204.0
 var viewers_goal := 1204.0
+var hush := false                    # chat stops dead: nobody types (a scripted push still goes through)
 var title := "CAN I STILL GET INTO HEAVEN IF I KILL MYSELF?? (NOT CLICKBAIT) | sponsored by RASTA PASTA"
 var _root: Control
 var _panel: Panel
@@ -126,7 +142,7 @@ func _process(dt: float) -> void:
 	viewers = lerpf(viewers, viewers_goal, 1.0 - exp(-dt * 1.5)) + _rng.randf_range(-3.0, 3.0) * dt * 10.0
 	_view_l.text = _fmt(int(viewers))
 	_live_dot.modulate.a = 0.55 + 0.45 * sin(_t * 5.0)
-	if _shown and not Game.paused:
+	if _shown and not Game.paused and not hush:
 		_next -= dt
 		while _next <= 0.0:
 			_next += (1.0 / maxf(0.2, rate)) * _rng.randf_range(0.35, 1.65)
@@ -145,12 +161,23 @@ static func _fmt(n: int) -> String:
 	return s + out
 
 
+## A chat line about the cameraman: Prog's, or played as Tommy, Tommy's
+static func by_cam(prog: String, tommy: String) -> String:
+	return tommy if Game.char_pick == "tommy" else prog
+
+
+func _mood(m: StringName) -> Array:
+	if Game.char_pick == "tommy" and MOODS_T.has(m):
+		return MOODS_T[m]
+	return MOODS.get(m, MOODS[&"hype"])
+
+
 func _random_row() -> void:
-	var pool: Array = MOODS.get(mood, MOODS[&"hype"])
+	var pool: Array = _mood(mood)
 	if mood == &"hype" and _rng.randf() < 0.45:      # the climb's chat mixes in its roasts
-		pool = MOODS[&"workers"] if _rng.randf() < 0.5 else MOODS[&"prog"]
+		pool = MOODS[&"workers"] if _rng.randf() < 0.5 else _mood(&"prog")
 	elif mood == &"boss" and _rng.randf() < 0.2:
-		pool = MOODS[&"prog"]
+		pool = _mood(&"prog")
 	var text: String = pool[_rng.randi() % pool.size()]
 	var tries := 0
 	while _recent.has(text) and tries < 6:

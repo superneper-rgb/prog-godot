@@ -30,6 +30,7 @@ static func trunk_r(r0: float, y: float, h: float) -> float:
 
 ## A giant: fluted trunk on a flared foot, `fins` buttress roots, boughs (o.boughs: [{yaw, len, y, rise}]) each ending in a fork and leaf clumps, and a crown on top.
 ## ground(x, z) -> the floor's height there (the fins follow it down).
+## o.rings / o.seg: the trunk's lathe resolution (28 rings round 34 by default; the swamp's many cypresses ask for fewer, 2026-11-26).
 static func tree(foot: Vector3, h: float, r0: float, rng: RandomNumberGenerator, o: Dictionary, ground: Callable) -> Giant:
 	var T := Giant.new()
 	T.foot = foot
@@ -39,7 +40,7 @@ static func tree(foot: Vector3, h: float, r0: float, rng: RandomNumberGenerator,
 	# the trunk: a ribbed lathe, leaning a little
 	var prof := PackedVector2Array()
 	var cols := PackedInt32Array()
-	var n := 28
+	var n: int = o.get("rings", 28)
 	for i in n + 1:
 		var u := float(i) / n
 		var y := -1.5 + (h + 1.5) * pow(u, 1.2)
@@ -47,7 +48,7 @@ static func tree(foot: Vector3, h: float, r0: float, rng: RandomNumberGenerator,
 		cols.append(mix_hex(0x2a221f, 0x4b3a33, smoothstep(0.0, 6.0, y)) if u < 0.5 else mix_hex(0x4b3a33, 0x3a4535, (u - 0.5) * 2.0))
 	prof.append(Vector2(0.0, h + 0.6))
 	cols.append(0x3a4535)
-	var trunk := PlantBuild.lathe(prof, cols, 34, 9, 0.17, 0.06, rng.randf() * 50.0, false)
+	var trunk := PlantBuild.lathe(prof, cols, int(o.get("seg", 34)), 9, 0.17, 0.06, rng.randf() * 50.0, false)
 	for i in trunk.pos.size():
 		var p := trunk.pos[i]
 		var k := pow(clampf(p.y / h, 0.0, 1.0), 2.0)

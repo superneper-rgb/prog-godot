@@ -118,6 +118,37 @@ func build(b: UfBuild) -> void:
 	place()
 
 
+## The engine and the power car on their own, for another level to place as wreckage (2026-11-26: the swamp, where this train comes out of SERN's portal and crashes). No route, no
+## flatcar, no Ticket Man and no solids: the caller places `engine` and `tender` (their own spaces: middle on the rails, +Z ahead) and gives them colliders of its own.
+func build_wreck(w: World) -> void:
+	var tb := UfBuild.new(w)
+	_m("armor", Color(0.055, 0.05, 0.08), 0.6, 0.3)
+	_m("panel", Color(0.1, 0.1, 0.13), 0.75, 0.36)
+	_m("dark", Color(0.022, 0.022, 0.028), 0.6, 0.5)
+	_m("steel", Color(0.2, 0.2, 0.22), 0.9, 0.3)
+	_m("deck", Color(0.11, 0.11, 0.125), 0.85, 0.42)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.02, 0.05, 0.06)
+	glass.metallic = 0.2
+	glass.roughness = 0.08
+	_mats["glass"] = glass
+	_glow("cyan", CYAN, 3.2)
+	_glow("white", Color(1.0, 0.96, 0.88), 7.0)
+	_glow("red", Color(1.0, 0.07, 0.05), 4.0)
+	_glow("screen", Color(0.3, 1.0, 0.5), 1.8)
+	_glow("cell", Color(0.25, 0.8, 1.0), 1.3)
+	_vent_mat = _glow("vent", AMBER, 2.0)
+	_core_mat = _glow("core", VIOLET, 3.0)
+	for k: String in _mats:
+		tb.mats[k] = _mats[k]
+	engine.name = "engine"
+	tender.name = "tender"
+	add_child(engine)
+	add_child(tender)
+	_engine(tb)
+	_tender(tb)
+
+
 # ---- the engine (its own space: middle of it on the rails, +Z ahead, +X its left) ---------------------------------------------------------------------------------------------
 
 func _engine(tb: UfBuild) -> void:
@@ -205,6 +236,8 @@ func _engine(tb: UfBuild) -> void:
 	for z: float in [4.4, 3.2, -2.6, -3.8]:
 		for side: float in [-1.0, 1.0]:
 			_wheel(tb, engine, Vector3(side * 1.05, SMALL_R + 0.05, z), SMALL_R + 0.05)
+	if lv == null:      # (a wreck for another level: build_wreck. Nobody is driving it.)
+		return
 	var tml := OutcastNpc.new("ticketman")
 	add_child(tml)
 	tm = tml

@@ -18,6 +18,7 @@ var shop_tv: CrtTv = null
 var _beatdown: Beatdown = null
 var _clerk: PalePunk = null
 var _clerk_fall := 0.0
+var gunshop_cs: GunshopCutscene = null
 var boss_intro: BossIntro = null
 var office_shutup: OfficeShutup = null
 var shitchan_clap: ShitchanClap = null
@@ -120,6 +121,9 @@ func build() -> void:
 	life = HubLife.load_for(self)
 	if life != null:
 		actors = HubNpcs.build(self, life.J, life.bin)
+		var tick := TickGuy.new()      # the stuttering man (levels/hub/tick_guy.gd): a code-built body, not in the export
+		add_child(tick)
+		actors[TickGuy.ID] = tick
 		_office_scenes()
 		_place_clerk()
 		if Game.story_get("beaten") and actors.has("gray_alien"):      # (JS: the beat-down took him for good)
@@ -170,6 +174,8 @@ func _place_shop_tv() -> void:
 	add_child(shop_tv)
 	shop_tv.position = Vector3(15.35, 4.0, 6.35)
 	shop_tv.setup(mi)
+	if gunshop_cs != null:
+		gunshop_cs.shop_tv = shop_tv
 	actions.append({"x": TV_SPOT.x, "z": TV_SPOT.y, "label": func() -> String: return "TURN OFF — TV" if shop_tv.playing else "WATCH — TV",
 		"active": func(p: Player) -> bool: return p.y < 1.5 and U.hyp(p.x - TV_SPOT.x, p.z - TV_SPOT.y) < 1.9,
 		"run": func() -> void:
@@ -259,6 +265,15 @@ func _place_clerk() -> void:
 	add_child(_clerk)
 	_clerk.position = Vector3(18.9, 0.025, 10.5)
 	_clerk.rotation.y = -PI / 2.0
+	gunshop_cs = GunshopCutscene.new()
+	gunshop_cs.clerk = _clerk
+	gunshop_cs.shop_tv = shop_tv
+	gunshop_cs.on_end = func(_finished: bool, from_console: bool) -> void:
+		if from_console:
+			return
+		Game.story_set("gunshopLesson")
+		Game.save_game()
+	add_child(gunshop_cs)
 
 
 ## JS clerkFX: the shopkeeper's hit reactions and his death fall
@@ -378,6 +393,9 @@ func _doors_and_talkers() -> void:
 			Inp.guard_arm()
 			Game.ui.set_fade(false)})
 	var D := Game.dialogue
+	D.add_talker({"id": TickGuy.ID, "name": "STUTTERING MAN", "x": TickGuy.AT.x, "y": TickGuy.AT.y, "z": TickGuy.AT.z, "yaw": TickGuy.YAW, "radius": 2.4, "color": "#c9b8a8",
+		"shot": {"cam_dist": 2.4, "cam_side": 0.15, "cam_y": 1.62, "look_y": 1.45, "look_side": 0.35, "spot_fwd": 0.95, "spot_side": 0.9},
+		"lines": TickGuy.lines()})      # (user, 2026-11-28: his tic, the head snap and the radio voice. The name is a placeholder)
 	D.add_talker({"id": "armchair_general", "name": "ARMCHAIR GENERAL", "x": -6.4, "y": 0.15, "z": 16.4, "yaw": PI / 2.0, "radius": 2.8, "color": "#d8bd8b", "voice_pitch": 0.65, "type_rate": 23.0,
 		"shot": {"cam_dist": 3.0, "cam_y": 1.3, "look_y": 0.9, "spot_fwd": 1.3, "spot_side": 1.0},
 		"lines": ["Do you remember? I remember...."]})
@@ -570,7 +588,7 @@ func tick(_dt: float) -> void:
 		race_rig.tick(_dt)
 	if sambo != null:
 		sambo.update(_dt)
-	if _clerk != null:
+	if _clerk != null and not (gunshop_cs != null and gunshop_cs.on):
 		var now := Time.get_ticks_msec() / 1000.0
 		_clerk.update_at(now)
 		_clerk_fx(now, Game.frame_real_dt)
@@ -580,6 +598,10 @@ func tick(_dt: float) -> void:
 	if boss_intro != null and not boss_intro.on and not Game.story_get("bossIntro") and Game.char_pick == "prog" and pb.x > 116.0 and pb.x < 130.0 and absf(pb.z - 330.0) < 4.0 and absf(pb.y + 10.0) < 1.0:
 		if not Game.menu_open() and not pb.dead and not Game.vehicles.driving and boss_intro.zone(pb):
 			boss_intro.play()
+	if gunshop_cs != null and not gunshop_cs.on and not Game.story_get("gunshopLesson") and Game.char_pick == "tommy":
+		var clerk_alive: bool = Game.combat == null or Game.combat.clerk == null or not Game.combat.clerk.dead
+		if clerk_alive and not Game.menu_open() and not pb.dead and not Game.vehicles.driving and gunshop_cs.zone(pb):
+			gunshop_cs.play(false)
 	if _district == null:
 		return
 	var cam: Vector3 = Game.camera.global_position

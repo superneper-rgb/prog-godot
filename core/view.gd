@@ -31,7 +31,7 @@ const HEMI_LEAK := 0.035
 const TONE_NONE := 0            # three.js NoToneMapping
 const TONE_ACES := 1            # three.js ACESFilmicToneMapping
 ## Which cutscene owns the camera when several are on (the else-if chain at the end of the JS frame). Game.cutscenes[name] = an object with `on` and `camera` (a Shot).
-const CUTSCENE_ORDER: Array[StringName] = [&"beatdown", &"balcony_call", &"boss_intro", &"office_shutup", &"shitchan_clap", &"cherub_fart", &"implant_cs", &"frug_showdown", &"tommy_ascension", &"firefight"]
+const CUTSCENE_ORDER: Array[StringName] = [&"beatdown", &"balcony_call", &"boss_intro", &"office_shutup", &"gunshop_cutscene", &"shitchan_clap", &"cherub_fart", &"implant_cs", &"frug_showdown", &"tommy_ascension", &"firefight"]
 
 # three.js's ACES output matrix (ACESOutputMat), inverted to find the radiance that lands on a given display colour.
 static var _aces_in_inv := Basis(Vector3(0.59719, 0.07600, 0.02840), Vector3(0.35458, 0.90834, 0.13383), Vector3(0.04823, 0.01566, 0.83777)).inverse()

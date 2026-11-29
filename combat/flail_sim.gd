@@ -9,9 +9,9 @@ extends RefCounted
 
 ## JS FLAIL: tunables + the live swing state.
 class State:
-	var side := 0.22         # the swing pivots on the right shoulder: this far to the right of the body, this far above muzzle height (the character build's muz_y)
+	var side := 0.28         # the swing pivots on the right shoulder: this far to the right of the body, this far above muzzle height (the character build's muz_y)
 	var pivot_up := 0.02
-	var rho := 2.15
+	var rho := 2.25
 	var chain := 1.78
 	var ball_r := 0.28
 	var reach := 2.0
@@ -22,12 +22,12 @@ class State:
 	var hit_at := 0.45
 	var duration := 0.70
 	var th_rest := 2.1       # unwrapped hand angle: up = 2 pi, forward/down = 2 pi + pi * 0.75
-	var th_back := 3.55
+	var th_back := 3.72
 	var th_apex := 6.65
-	var th_max := 8.65
-	var coil := -PI / 6.0
-	var uncoil := 0.16
-	var fold := 0.65
+	var th_max := 8.75
+	var coil := -PI / 4.8
+	var uncoil := 0.26
+	var fold := 0.82
 	var aoe := 2.25          # blast radius (m), damage lost at its rim, knockback (robots / heavy ones x / practice dummies), extra shove on robots
 	var falloff := 0.45
 	var kb := 12.0
@@ -128,14 +128,17 @@ func _arc(P: Player, u: float) -> Vector3:
 	var F := FLAIL
 	var s := F.s
 	var b := _the_build()
-	var lag := clampf((u - 0.425) / 0.575, 0.0, 1.0)
-	var th := lerpf(PI + asin(0.7 / (F.rho * s)), 7.4, pow(lag, 1.2))
+	var lag := clampf((u - 0.40) / 0.60, 0.0, 1.0)
+	var th := lerpf(PI + asin(0.7 / (F.rho * s)), 7.45, pow(lag, 1.18))
 	F.head_th = th                       # the head starts after the hand, then catches and passes it at the overhead apex
 	var f := F.rho * s * sin(th)
-	var x := P.x - dz * F.side * s + dx * f
-	var z := P.z + dx * F.side * s + dz * f
+	# Wide right-side oblique whip bow (matches Deadlocked's sweeping low-right -> high-right -> center slam)
+	var flare := (0.58 * (1.0 - lag) + 0.55 * sin(lag * PI)) * s
+	var lat := F.side * s + flare
+	var x := P.x - dz * lat + dx * f
+	var z := P.z + dx * lat + dz * f
 	var muz_y := b.muz_y if (b != null and b.muz_y != 0.0) else 1.4
-	var y := maxf(_floor(P, x, z) + F.ball_r * s, P.y + muz_y + 2.25 * s * cos(th))
+	var y := maxf(_floor(P, x, z) + F.ball_r * s, P.y + muz_y + 2.35 * s * cos(th))
 	return Vector3(x, y, z)
 
 
@@ -175,10 +178,10 @@ func _pose(p_t: float) -> void:
 	var r := sm((p_t - end) / F.rec)
 	var drive := sm((p_t - acc) / (F.hit_at - acc))
 	F.hip = lerpf(F.coil * a, F.uncoil, sm((p_t - F.wind) / 0.10)) * (1.0 - r)
-	F.psi = lerpf(-0.74 * a, 0.12, sm((p_t - F.wind - 0.035) / 0.13)) * (1.0 - r)
-	F.lean = lerpf(-0.12 * a, F.fold, drive) * (1.0 - r)
-	# The loaded rear leg lifts the hips into acceleration before both knees absorb the slam.
-	F.drop = lerpf(lerpf(0.15 * a, 0.07, sm((p_t - F.wind) / 0.13)), 0.38, drive) * (1.0 - r)
+	F.psi = lerpf(-0.98 * a, 0.24, sm((p_t - F.wind - 0.03) / 0.13)) * (1.0 - r)
+	F.lean = lerpf(-0.18 * a, F.fold, drive) * (1.0 - r)
+	# Deep wide-crouch coil into acceleration, then heavy knee absorption on the slam.
+	F.drop = lerpf(lerpf(0.22 * a, 0.09, sm((p_t - F.wind) / 0.13)), 0.44, drive) * (1.0 - r)
 	F.weight = a * (1.0 - r)
 	F.settle = sin((p_t - end) * 42.0) * exp(-(p_t - end) * 14.0) * (1.0 - r) if p_t > end else 0.0
 	F.lean -= F.settle * 0.18
@@ -250,8 +253,10 @@ func _publish(P: Player) -> void:
 	var out := F.ball
 	if p_t < F.wind:
 		var u := sm(p_t / F.wind)
-		var x := P.x - dx * 0.7 - dz * F.side * F.s
-		var z := P.z - dz * 0.7 + dx * F.side * F.s
+		# Sweep the mace head wide out beside/behind the right hip during the low crouch windup
+		var wind_lat := (F.side + 0.58) * F.s
+		var x := P.x - dx * 0.78 - dz * wind_lat
+		var z := P.z - dz * 0.78 + dx * wind_lat
 		out.x = lerpf(rest.x, x, u)
 		out.z = lerpf(rest.z, z, u)
 		out.y = lerpf(rest.y, _floor(P, x, z) + F.ball_r * F.s, u)
@@ -267,8 +272,8 @@ func _publish(P: Player) -> void:
 			out.z = lerpf(out.z, hit.z, u)
 		else:
 			out = Vector3(hit.x, hit.y, hit.z)
-			var rebound := clampf((p_t - F.hit_at) / 0.11, 0.0, 1.0)
-			out.y += sin(rebound * PI) * 0.24 * F.s
+			var rebound := clampf((p_t - F.hit_at) / 0.13, 0.0, 1.0)
+			out.y += sin(rebound * PI) * 0.38 * F.s
 			if p_t >= end:
 				var u := sm((p_t - end) / F.rec)
 				var x := P.x + dx * 0.7 - dz * F.side * F.s

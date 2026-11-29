@@ -19,6 +19,7 @@ const BLOOD_POOL := 110         # floor splats, the oldest is reused
 const BLOOD_MAX_DROPS := 320
 const BLOOD_LIFE := 14.0
 const BLOOD_FADE := 5.0
+const SAP_HEX := 0xffa040        # the swamp plants' sap and the Whirligig's spit (amber: the swamp's danger colour; whirligig_view.gd SAP_HEX)
 const NOFLASH := {"saw": 1, "yoke": 1, "arc": 1, "bellows": 1}     # no muzzle flash / brass for the disc launcher and the gravity sling
 const GAD_EV := {"saw_bounce": 1, "saw_slice": 1, "saw_clang": 1, "saw_return": 1, "saw_catch": 1, "saw_lost": 1, "yoke_start": 1, "yoke_fizzle": 1, "yoke_launch": 1, "yoke_impact": 1, "bellows_blast": 1, "well_start": 1, "well_end": 1, "arc_start": 1, "arc_stop": 1, "arc_burnout": 1, "arc_zap": 1, "flail_swing": 1, "flail_impact": 1}
 const SHOT_HEAVY := {"deagle": 1.2, "shotgun": 1.7, "rifle": 0.9, "smg": 0.6, "rocket": 2.0, "sniper": 1.7, "dual_silenced": 0.3, "legacy_deagle": 1.2, "legacy_rifle": 0.9, "legacy_rocket": 2.0, "legacy_sniper": 1.7}
@@ -170,6 +171,7 @@ var _c_shell: Color
 var _c_mag: Color
 var _c_blood: Color
 var _c_ichor: Color
+var _c_sap: Color                # the swamp's plants (a `plant` flag: snapstilt.gd, whirligig.gd, briar_dervish.gd)
 var _c_ring: Color
 var _c_slam: Color
 var _c_mind: Color
@@ -203,7 +205,7 @@ var _drop_rings: InstList
 var _crate_mesh: ArrayMesh = null
 var _crate_mat: StandardMaterial3D = null
 var _last_prog_hurt := ""
-var _warm_frames := 3           # every pool is drawn for the first frames so its pipeline exists before the first shot
+var _warming: Array = []        # while a level loads (warm): [node, its list was given one copy, its transform]
 
 
 func _ready() -> void:
@@ -220,6 +222,7 @@ func _ready() -> void:
 	_c_mag = _c(0x1b1d22)
 	_c_blood = _c(0x8c0a0e)
 	_c_ichor = _c(0x74d84c)
+	_c_sap = _c(SAP_HEX)
 	_c_ring = _c(0xffd9a0)
 	_c_slam = _c(0xcfd8e4)
 	_c_mind = _c(0xb455ff)
@@ -348,8 +351,52 @@ func _ready() -> void:
 	_num_kill = _num_plain.duplicate() as LabelSettings
 	_num_kill.font_size = 28
 	_num_kill.font_color = Color8(0xff, 0x6a, 0x4a)
+	var stun_mat := ShaderMaterial.new()
+	stun_mat.shader = PLAIN_ADD
+	_stun_stars = InstList.new(self, FxMesh.octahedron(0.06), stun_mat, 5, "stun stars")
 	gad = Gadgets.new(self)
 	add_child(gad)
+
+
+## The end of a level's loading (fx/fight_warm.gd): everything hidden here is drawn for a few frames with nothing alive in it, so the first shot, blast or hit does not stall on building its pipeline.
+## A list draws one copy of no size, a pool its dead slots, a plain mesh goes to `at`, tiny; the gravity wells' points have a size of their own, so they go to `behind` the camera (their box still reaches the view, so they are drawn). (2026-11-24: the pools used to do this in their first three frames of play, but clear_level hides them on the way into the first level, so they never did.)
+func warm(on: bool, at: Transform3D = Transform3D.IDENTITY, behind: Vector3 = Vector3.ZERO) -> void:
+	if not on:
+		for w: Array in _warming:
+			var n: GeometryInstance3D = w[0]
+			if not is_instance_valid(n):
+				continue
+			n.visible = false
+			n.transform = w[2]
+			if w[1]:
+				(n as MultiMeshInstance3D).multimesh.visible_instance_count = 0
+		_warming.clear()
+		for n: Array in _nums:
+			(n[0] as Label).visible = false
+			_num_free.append(n[0])
+		_nums.clear()
+		return
+	for pl: PartPool in _pools:
+		if not pl.node.visible:
+			_warming.append([pl.node, false, pl.node.transform])
+			pl.node.visible = true
+	for n: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		if n.visible:
+			continue
+		var mm: MultiMesh = (n as MultiMeshInstance3D).multimesh if n is MultiMeshInstance3D else null
+		var one := mm != null and mm.visible_instance_count == 0
+		_warming.append([n, one, n.transform])
+		if one:
+			mm.set_instance_transform(0, Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), at.origin))
+			mm.visible_instance_count = 1
+		elif mm != null:
+			n.global_position = behind
+		else:
+			n.global_transform = at
+		n.visible = true
+	for kill: bool in [false, true]:      # the damage numbers' digits at their two sizes, off the screen
+		number(at.origin, 1234567890, kill)
+		((_nums[-1] as Array)[0] as Label).position = Vector2(-4000, -4000)
 
 
 func _pool(mesh: Mesh, shader: Shader, count: int, custom: bool, pname: String) -> PartPool:
@@ -669,8 +716,9 @@ func _blood_splat(x: float, gy: float, z: float, size: float, life: float) -> vo
 
 
 ## JS _bloodSpray: n droplets from p, mostly thrown along (ux, uz) = away from whoever hit. Each droplet's landing is found once here (the JS tests the floor per frame): gravity 13, life 1.6 s.
-func _blood_spray(p: Vector3, ux: float, uz: float, n: int, speed: float, green: bool = false) -> void:
-	var col := _c_ichor if green else _c_blood
+func _blood_spray(p: Vector3, ux: float, uz: float, n: int, speed: float, green: bool = false, sap: bool = false) -> void:
+	var col := _c_sap if sap else (_c_ichor if green else _c_blood)
+	green = green or sap      # (sap leaves no floor splats either)
 	var g0 := _gy(p.x, p.z, p.y)
 	for i in n:
 		if _drop_end[_drop_head] > _t:                  # BLOOD.maxDrops: the pool is full, this spray ends here
@@ -740,6 +788,17 @@ func ichor(p: Vector3, n: int, ux: float, uz: float) -> void:
 		_blood_spray(p, ux, uz, n, 3.8, true)
 
 
+## the swamp's plants bleed amber sap: droplets only, like the ichor
+func sap(p: Vector3, n: int, ux: float, uz: float, speed: float = 3.6) -> void:
+	if BLOOD_ON:
+		_blood_spray(p, ux, uz, n, speed, false, true)
+
+
+## a plant (Snapstilt, Whirligig, Briar Dervish): sap, a wet squelch and no metal. The swamp session's first version of this was lost to the F: drive drop of 2026-11-26; rewritten 2026-11-27.
+func _is_plant(r: Variant) -> bool:
+	return r != null and r.get(&"plant") == true
+
+
 ## JS sauceSplat: a sauce glob splats: red droplets, a floor decal when it hit the world
 func sauce_splat(e: Dictionary) -> void:
 	if not BLOOD_ON:
@@ -795,6 +854,11 @@ func robot_hit_fx(e: Dictionary, sfx: Sfx) -> void:
 		_blood_spray(pt, dx, dz, 14 if heavy else 7, 3.2)
 		sfx.play_at("humanHit", pt.x, pt.y, pt.z, {"heavy": heavy, "range": 45.0})
 		return
+	if _is_plant(_bot_r(e.get("id"))):                   # sap and a wet squelch (its view plays its own pain clips)
+		sap(pt, 18 if heavy else 9, dx, dz)
+		sparks(pt, 5 if heavy else 2, 2.6, n, SAP_HEX)
+		sfx.play_at("alienHit", pt.x, pt.y, pt.z, {"heavy": heavy, "range": 45.0})
+		return
 	sparks(pt, 16 if heavy else 7, 5.0 if heavy else 3.5, n)
 	if heavy:
 		_smoke(pt, Vector3(-dx * 0.6, 0.5, -dz * 0.6), 0.7, 0.1, 2.4, -0.15)
@@ -829,6 +893,11 @@ func robot_die_fx(e: Dictionary, sfx: Sfx) -> void:
 		_blood_spray(p, dx, dz, 22, 3.6)
 		sfx.play_at("humanDie", p.x, p.y, p.z, {"range": 50.0})
 		return
+	if _is_plant(_bot_r(e.get("id"))):                   # a burst of sap, no fireball: the death cry is its view's (or the creature bank's)
+		sap(p, 40, dx, dz, 4.6)
+		sparks(p, 8, 3.2, null, SAP_HEX)
+		sfx.play_at("alienHit", p.x, p.y, p.z, {"heavy": true, "range": 50.0})
+		return
 	sparks(p, 28, 5.5)
 	for i in 6:
 		_smoke(p, Vector3((randf() - 0.5) * 1.4, 0.8 + randf(), (randf() - 0.5) * 1.4), 1.0 + randf() * 0.6, 0.14, 2.8, -0.2)
@@ -855,17 +924,12 @@ func stun_fx(e: Dictionary, sfx: Sfx, player: Player) -> void:
 	sfx.play("stun")
 	shake = maxf(shake, 0.55)
 	sparks(Vector3(e.x, float(e.y) + 0.6, e.z), 10, 2.5, null, 0xfff0a0)
-	if _stun_stars == null:
-		var add_mat := ShaderMaterial.new()
-		add_mat.shader = PLAIN_ADD
-		var octa := FxMesh.octahedron(0.06)
-		_stun_stars = InstList.new(self, octa, add_mat, 5, "stun stars")
 	_stun_t = maxf(_stun_t, float(e.get("dur", 0.0)))
 	_stun_p = player
 
 
 func _stun_tick(dt: float) -> void:
-	if _stun_stars == null or _stun_t <= 0.0:
+	if _stun_t <= 0.0:
 		return
 	var P := _stun_p
 	_stun_t -= dt
@@ -954,7 +1018,7 @@ func bolt_vis(bolts: Array) -> void:
 		var basis_ := Basis(x, z.cross(x), z)
 		var k: String = str(q.kind) if q.kind != null and str(q.kind) != "" else "bolt"
 		var mind := k == "mind"
-		var glob := k == "sauce" or k == "bile" or k == "ink"
+		var glob := k == "sauce" or k == "bile" or k == "ink" or k == "sap"
 		var ring_k := k == "ring"
 		var dart_k := k == "dart"
 		var halo_col := _c(0xff3018)
@@ -974,10 +1038,11 @@ func bolt_vis(bolts: Array) -> void:
 			_bolt_ring.add(Transform3D(basis_ * Basis(Vector3(0, 0, 1), -tt * 8.0).scaled(Vector3(gr, gr, gr) * 0.65), pos), Color(_c(0xa01828), 0.8))
 		elif glob:
 			var pu := 1.0 + 0.15 * sin(tt * 22.0 + i * 2.0)
-			var orb_c := 0xb8e020 if k == "bile" else 0x1a2a90 if k == "ink" else 0xd0200f
-			_bolt_orb.add(Transform3D(basis_.scaled_local(Vector3(0.3 * pu, 0.3 / pu, 0.4 * pu)), pos), Color(_c(orb_c), 0.55))
-			core_col = _c(0xf0ff90 if k == "bile" else 0x6080ff if k == "ink" else 0xff9070)
-			core_s = Vector3(0.13, 0.13, 0.4)
+			var orb_c := 0xb8e020 if k == "bile" else 0x1a2a90 if k == "ink" else SAP_HEX if k == "sap" else 0xd0200f
+			var gs := 0.62 if k == "sap" else 1.0      # (the Whirligig's spit is a small glob)
+			_bolt_orb.add(Transform3D(basis_.scaled_local(Vector3(0.3 * pu, 0.3 / pu, 0.4 * pu) * gs), pos), Color(_c(orb_c), 0.6 if k == "sap" else 0.55))
+			core_col = _c(0xf0ff90 if k == "bile" else 0x6080ff if k == "ink" else 0xffe0a0 if k == "sap" else 0xff9070)
+			core_s = Vector3(0.13, 0.13, 0.4) * gs
 		elif mind:                                       # purple orb with two counter-spinning rings
 			var pu := 1.0 + 0.12 * sin(tt * 18.0 + i)
 			_bolt_orb.add(Transform3D(basis_.scaled_local(Vector3.ONE * (0.34 * pu)), pos), Color(_c(0xa23cff), 0.55))
@@ -997,7 +1062,11 @@ func bolt_vis(bolts: Array) -> void:
 			halo_s = Vector3(0.16, 0.16, 1.0)
 			core_col = _c(0xeaffd8)
 			core_s = Vector3(0.06, 0.06, 0.55)
-		if not mind and not glob and not ring_k and not dart_k:
+		elif k == "slug":                                # the worker robots' slow slugs (enemies/worker_bot.gd): a round amber blob with a hot core, so they read as slow and dodgeable
+			_bolt_orb.add(Transform3D(basis_.scaled_local(Vector3(0.085, 0.085, 0.13)), pos), Color(_c(0xff8a1a), 0.65))
+			core_col = _c(0xfff0c0)
+			core_s = Vector3(0.035, 0.035, 0.1)
+		if not mind and not glob and not ring_k and not dart_k and k != "slug":
 			_bolt_box.add(Transform3D(basis_.scaled_local(halo_s), pos), Color(halo_col, 0.75))
 		_bolt_box.add(Transform3D(basis_.scaled_local(core_s), pos), Color(core_col, 1.0))
 	_bolt_box.finish()
@@ -1010,7 +1079,7 @@ func bolt_vis(bolts: Array) -> void:
 func bot_tick(dt: float) -> void:
 	for b in bots:
 		var R = b.R
-		if not R.robot or R.alien or R.meat or R.human:
+		if not R.robot or R.alien or R.meat or R.human or _is_plant(R):      # (plants: no smoking wreck, no zaps, no steam)
 			continue
 		if R.dead:
 			if R.dead_t < 5.0:
@@ -1229,9 +1298,11 @@ func handle(events: Array, pev: Array, clone: Variant = null) -> void:
 			"bolt_hit":
 				var bk := str(e.get("bk", ""))
 				sparks(Vector3(e.x, e.y, e.z), 5 if str(e.get("kind", "")) == "player" else 8, 3.5, Vector3(e.nx, e.ny, e.nz), _bolt_col(bk))
-				sfx.play_at("boltHit", e.x, e.y, e.z, {"kind": e.get("kind", ""), "bk": "sauce" if bk == "bile" or bk == "ink" else ("" if bk == "brick" else bk)})
+				sfx.play_at("boltHit", e.x, e.y, e.z, {"kind": e.get("kind", ""), "bk": "sauce" if bk == "bile" or bk == "ink" or bk == "sap" else ("" if bk == "brick" else bk)})
 				if bk == "sauce":
 					sauce_splat(e)
+				elif bk == "sap":
+					sap(Vector3(e.x, e.y, e.z), 10, float(e.get("nx", 0.0)), float(e.get("nz", 0.0)), 2.8)
 				elif bk == "brick":      # (the Pervert Palace crew's thrown bricks break into dust)
 					dust(Vector3(e.x, e.y, e.z), 12, 2.2)
 			"mind_hit":
@@ -1358,6 +1429,10 @@ func _bolt_col(bk: String) -> int:
 			return 0xff5a48
 		"mail":
 			return 0xffffff
+		"slug":
+			return 0xffa040
+		"sap":
+			return SAP_HEX
 	return -1
 
 
@@ -1512,6 +1587,10 @@ func _ev_bolt(e: Dictionary, creature: Variant, sfx: Sfx) -> void:
 		if bv != null:
 			sparks(bv.muzzle_world(), 2, 2.0, dir, 0xffe0a0)
 		return
+	if bk == "sap":                                      # the Whirligig's spit: its view plays the spit clip
+		if bv != null:
+			sparks(bv.muzzle_world(bk), 5, 2.6, dir, SAP_HEX)
+		return
 	if not robot_sound("shot", creature, Vector3(e.x, e.y, e.z)):
 		var id := "plasma" if bk == "plasma" else "mindBlast" if bk == "mind" else "sauce" if (bk == "sauce" or bk == "bile" or bk == "ink") else "ringer" if bk == "ring" else "spitDart" if bk == "dart" else "bolt"
 		sfx.play_at(id, e.x, e.y, e.z, {"range": 80.0 if bk == "mind" else 70.0})
@@ -1519,7 +1598,7 @@ func _ev_bolt(e: Dictionary, creature: Variant, sfx: Sfx) -> void:
 		var m: Vector3 = bv.muzzle_world(bk)
 		sparks(m, 4 if bk == "plasma" else 6, 3.0, dir, col)
 		light_t = maxf(light_t, 0.12)
-		light.light_color = _c_srgb(0x3aff6a if bk == "plasma" else 0xb050ff if bk == "mind" else 0xff3a20)
+		light.light_color = _c_srgb(0x3aff6a if bk == "plasma" else 0xb050ff if bk == "mind" else 0xffa030 if bk == "slug" else 0xff3a20)
 		light.position = m
 
 
@@ -1567,14 +1646,10 @@ func update(dt: float) -> void:
 	# the pools' clock, and hide a pool once its newest life has ended
 	for pl: PartPool in _pools:
 		if pl.node.visible:
-			if _warm_frames <= 0 and _t > pl.last_end + 0.05:
+			if _t > pl.last_end + 0.05:
 				pl.node.visible = false
 			else:
 				pl.mat.set_shader_parameter(&"now", _t)
-	if _warm_frames > 0:
-		_warm_frames -= 1
-		if _warm_frames == 0:
-			_warm_end()
 	light_t = maxf(0.0, light_t - dt)
 	var want := light_t > 0.0
 	if want or light.visible:
@@ -1586,12 +1661,6 @@ func update(dt: float) -> void:
 	_numbers_tick(dt, cam)
 	if gad != null:
 		gad.update_gadgets(dt, combat, cam, Game.player)
-
-
-func _warm_end() -> void:
-	for pl: PartPool in _pools:
-		if _t > pl.last_end:
-			pl.node.visible = false
 
 
 func _landing_tick() -> void:

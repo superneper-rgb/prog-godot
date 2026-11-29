@@ -35,7 +35,7 @@ class Def:
 	var scope := false           # ADS looks through a zoomed scope (first-person, FOV = scope_fov, look speed scaled to the zoom, scope overlay). Hip fire is deliberately loose.
 	var scope_fov := 0.0
 	var scope_spread := 0.0
-	var special := ""            # saw | yoke | arc | bellows | flail ("" = plain gun)
+	var special := ""            # saw | yoke | arc | bellows | flail | blade ("" = plain gun)
 	var energy := false          # ammo = charge in % (mag_size 100, no reserve)
 	var silenced := false
 	var melee := false
@@ -67,8 +67,9 @@ const RL_PH: Array = [["grab", 0.14], ["pull", 0.30], ["pouch", 0.50], ["fetch",
 const SHELL_OPEN := 0.28
 const SHELL_PER := 0.38
 const SHELL_PUMP := 0.40
-# The weapon wheel is an inventory: WHEEL_WEAPONS weapon slots (Combat.slots, filled in pick-up / purchase order) plus fists, which are permanent. The left half of the wheel is reserved for powers (see class Wheel).
-const WHEEL_WEAPONS := 5
+# The weapon wheel is an inventory: WHEEL_WEAPONS weapon slots (Combat.slots, filled in pick-up / purchase order) plus fists, which are permanent. It held 5 until 2026-11-22; now it fills all
+# 12 positions of the wheel (fists + 11), see class Wheel.
+const WHEEL_WEAPONS := 11
 
 const PRICE := {
 	"deagle": {"buy": 450, "rd": 6.0}, "shotgun": {"buy": 700, "rd": 4.0}, "rifle": {"buy": 1200, "rd": 1.2}, "smg": {"buy": 900, "rd": 0.8}, "rocket": {"buy": 2500, "rd": 120.0}, "sniper": {"buy": 3200, "rd": 25.0},
@@ -76,6 +77,7 @@ const PRICE := {
 	"pistol": {"buy": 100, "rd": 0.4}, "legacy_smg": {"buy": 700, "rd": 0.8}, "dual_silenced": {"buy": 1100, "rd": 0.5},
 	"legacy_deagle": {"buy": 320, "rd": 5.0}, "legacy_rifle": {"buy": 850, "rd": 1.0}, "legacy_rocket": {"buy": 1800, "rd": 100.0}, "legacy_sniper": {"buy": 2300, "rd": 20.0},
 	"flail": {"buy": 2600, "rd": 24.0},
+	"melee_combo": {"buy": 2000, "rd": 0.0},
 }
 
 # Arena prototype weapons: Saw-Loop, Moon Yoke, Electranator, Bellows Beast. Always in WEAPONS (one list for the whole session: levels are swapped in one page, and weapon
@@ -204,6 +206,9 @@ static func _make() -> Array[Def]:
 		# ---- weapons/scorpion-flail.js: the SCORPION FLAIL (melee): after the starter arms so no earlier index moves. Combat owns the trigger, ammo and cooldown; the entire attack lasts 0.70 s. ----
 		{"id": "flail", "name": "SCORPION FLAIL", "tag": "BALL AND CHAIN", "mode": "auto", "rate": 1.0 / 0.70, "dmg": 85.0, "pellets": 1, "spread": 0.0, "bloom_add": 0.0, "range": 4.0,
 			"max": 20, "mag_size": 20, "reload_kind": "mag", "reload_time": 1.0, "kick": 0.0, "shake": 0.0, "two_hand": false, "proj": false, "special": "flail", "melee": true},
+		# ---- the sword (working id "melee_combo", name still to come): a 3-hit ground combo, no ammo. BladeSim owns the swing; mag/max 1 only keep the ammo code quiet. ----
+		{"id": "melee_combo", "name": "BLADE", "tag": "3-HIT COMBO", "mode": "semi", "rate": 1.0, "dmg": 50.0, "pellets": 1, "spread": 0.0, "bloom_add": 0.0, "range": 2.5,
+			"max": 1, "mag_size": 1, "reload_kind": "mag", "reload_time": 1.0, "kick": 0.0, "shake": 0.0, "two_hand": false, "proj": false, "special": "blade", "melee": true},
 	]:
 		a.append(Def.new(o))
 	return a

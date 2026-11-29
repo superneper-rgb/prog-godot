@@ -33,7 +33,7 @@ const LINES := {
 	"s_pitch_02": ["SAMBO", "Too late, you're on stream. Look, I need a camera guy. For one day. Easiest job of your life."],
 	"p_pitch_02": ["PROG", "Doing what?"],
 	"s_pitch_03": ["SAMBO", "Hey guys, Sambo Fenrir here. On today's stream I'm going to be finding out if I can still get into heaven if I kill myself."],
-	"p_pitch_03": ["PROG", "...Fine. One day."],
+	"p_pitch_03": ["PROG", "Well, in that case... I'm all for it."],
 	"s_ad_01": ["SAMBO", "First I want to give a big shoutout to the sponsor of today's stream, Daddy Pastafar and his Rasta Pasta!"],
 	"s_ad_02": ["SAMBO", "Me tink me gwaan take me own life for da stream, but the Rasta Pasta already got me feelin' heaven!"],
 	"s_pitch_04": ["SAMBO", "Okay. Real talk. I need you to get me into the FOINT Pervert Palace. The construction site on the water. They won't let me in. Something about \"liability.\""],
@@ -59,12 +59,13 @@ const LINES := {
 	"s_climb_11": ["SAMBO", "Okay, this is high. This is really high. I'm not scared, chat. I'm acting scared. For content."],
 	"s_climb_12": ["SAMBO", "Helloooo? Camera guy? The stream doesn't film itself!"],
 	"s_hang_01": ["SAMBO", "Okay, chat. This is it. We made it. The top of the city. If I don't come back... it's been an honor being your king."],
-	"s_hang_02": ["SAMBO", "Like. Comment. Subscribe. Three... two..."],
+	"s_hang_02": ["SAMBO", "Like. Comment. Subscribe."],
 	"s_hang_03": ["SAMBO", "...Oh. Oh no. My body. MY BODY! CHAT! CHAT, MY BODY!"],
 	"s_hang_04": ["SAMBO", "\"Scam fraud\"? \"Faking it\"?! I'm not FAKING it! That was a real suicide! I really did it!"],
 	"s_hang_05": ["SAMBO", "It was REAL! I'm DEAD! I'm literally in heaven right now! THIS IS HEAVEN!"],
 	"s_hang_06": ["SAMBO", "\"Exposed\"? Who said exposed? Who keeps spamming \"scum fuck\"?! I can SEE your names!"],
 	"s_hang_07": ["SAMBO", "...You know what? Fuck it."],
+	"s_hang_09": ["SAMBO", "I'll show you a scam fraud! When I get down there I'll show all you FUCKING FOINTERS!"],
 	"s_hang_08": ["SAMBO", "Chat! Meet SAMBO TWO POINT OH! Mommy and Daddy's money, BABY!"],
 	"p_mech_01": ["PROG", "Of course."],
 	"s_mech_01": ["SAMBO", "Chat, look at him RUN! Run, old man!"],
@@ -77,11 +78,72 @@ const LINES := {
 	"s_mech_08": ["SAMBO", "Fine! FINE! Gold-plated missiles! Let's GO!"],
 	"s_mech_09": ["SAMBO", "Okay, okay, chat, if I win this, everybody gets a shoutout! Everybody!"],
 	"s_mech_10": ["SAMBO", "Warning lights?! Why are there warning lights?! MOM! MOOOM!"],
+	"s_mech_11": ["SAMBO", "Move, old man! Every FOINTER who typed \"scam\" is getting STEPPED on!"],
+	"s_mech_12": ["SAMBO", "FOINT CITY! Sambo's coming DOWN! Clip THIS!"],
+	"s_mech_13": ["SAMBO", "Get OFF me! Chat, he's on my BACK! That's harassment!"],
+	"s_mech_14": ["SAMBO", "Not the DOME! That's hand-blown! That's VENETIAN!"],
+	"s_mech_15": ["SAMBO", "Shoo! SHOO! Get off, get off, get OFF!"],
+	"s_mech_16": ["SAMBO", "Whoa whoa WHOA! Okay. Okay! That's a lawsuit. That's a LAWSUIT!"],
+	"s_mech_17": ["SAMBO", "I'm still going down there! I'm gonna flatten every last FOINTER who called me a fraud!"],
 	"s_end_01": ["SAMBO", "Okay. Okay. Easy. Easy, big dog. Let's not do anything we'll regret."],
 	"s_end_02": ["SAMBO", "Look. You can't kill me. Legally. I'm verified. You know what verified means? It means I matter. More than you. No offense."],
 	"s_end_03": ["SAMBO", "I have SO much content left. I'm a role model. To kids. Do you have kids? They watch me. Probably."],
 	"p_end_01": ["PROG", "...Go."],
 	"s_end_04": ["SAMBO", "Yo! YO! Big dog! I'll let you know if I need help with another stream! That was fucking SICK!"],
+	"t_bump": ["SAMBO", "WHOA, whoa, WHOA! Watch it, lil bro, I'm LIVE! Chat, a Tic Tac just body-checked me on stream!"],
+	"t_bump2": ["SAMBO", "Bro. BRO. You're three feet tall. How are you in my personal space?"],
+	"t_pass_02": ["SAMBO", "Canthal tilt? Chat, his eyes are two dots. Two dots. That's not a face, that's a font."],
+	"t_pass_03": ["SAMBO", "Aww. Bro is height-mogged by a fire hydrant. I'm so sorry, lil bro. Clip it."],
+	"t_pass_05": ["SAMBO", "Propeller hat. In this economy. Bro's not ascending, chat. He's hovering. Barely."],
+	"t_pass_06": ["SAMBO", "No neck, chat. Where would he even mew? His face just... stops. It just stops."],
+	"t_pass_07": ["SAMBO", "Bro walks like a dropped phone. Waddle, waddle. Chat, he's waddling AT me."],
+	"t_pitch_01": ["SAMBO", "Wait. Wait wait wait. Chat. Look at this little guy. No neck. No jaw. Propeller hat. He's perfect. He's basically merch. Yo, lil bro. You wanna be famous?"],
+	"t_pitch_02": ["SAMBO", "...He's not saying anything. Chat, he's doing the silent thing. That's so hard. That's lowkey mogging me. Okay. I need a camera guy. One day. You don't even have to talk. Clearly."],
+	"t_pitch_03": ["SAMBO", "...Not even a blink. Chat, he's locked in. That's a yes. That's a verbal contract. Non-verbal. Whatever."],
+	"t_pitch_05": ["SAMBO", "I'll pay you. Five grand. Do you... use money? Do you eat? Is there a guy who winds you up? I'll pay HIM. Five grand."],
+	"t_pitch_06": ["SAMBO", "I'm gonna take that as a yes. LET'S GOOO! Here, take the camera. Can you hold it with those little arms? He's holding it. Okay. Keep me in frame. Both sides are my good side."],
+	"t_site_01": ["SAMBO", "He's with me. He doesn't talk. We just need to get up the crane."],
+	"t_climb_01": ["SAMBO", "CHAT! We are SO in! Keep up, lil bro! Use the propeller! Does it work?! USE it!"],
+	"t_climb_07": ["SAMBO", "How is the camera guy slower than ME?! Bro, your legs are two inches long! Take MORE steps!"],
+	"t_climb_09": ["SAMBO", "Lil bro! Stop fighting and FILM! You're losing me viewers!"],
+	"t_climb_12": ["SAMBO", "Helloooo? Camera guy? Blink twice if you're filming! Do you blink?!"],
+	"t_mech_01": ["SAMBO", "Chat, look at him RUN! Look at the little legs GO! Waddle, bro! WADDLE!"],
+	"t_mech_03": ["SAMBO", "This mech costs more than whoever MADE you! Did you come with a receipt?!"],
+	"t_mech_06": ["SAMBO", "Why is chat on HIS side?! He hasn't said ONE word! I'M the content!"],
+	"t_mech_11": ["SAMBO", "Move, Tic Tac! Every FOINTER who typed \"scam\" is getting STEPPED on!"],
+	"t_end_01": ["SAMBO", "Okay. Okay. Easy. Easy, lil bro. Let's not do anything we'll regret."],
+	"t_end_02": ["SAMBO", "Look. You can't kill me. Legally. I'm verified. You're not even a person, you're, like, a keychain. I matter. More than you. No offense."],
+	"t_end_03": ["SAMBO", "I have SO much content left. I'm a role model. To kids. Does your creator watch? He watches me. Probably."],
+	"t_end_04": ["SAMBO", "Yo! YO! Lil bro! You didn't say ONE word the whole stream! That's so hard! I'll hit you up for another stream! That was fucking SICK!"],
+}
+## Played as Tommy: what Sambo's mission says in place of a line (a line id; "..." Tommy's silent beat; "" left out). See as_played.
+const TOMMY := {
+	"s_bump": "t_bump",
+	"s_bump2": "t_bump2",
+	"s_pitch_01": "t_pitch_01",
+	"p_pitch_01": "...",
+	"s_pitch_02": "t_pitch_02",
+	"p_pitch_02": "",
+	"p_pitch_03": "t_pitch_03",
+	"s_pitch_05": "t_pitch_05",
+	"p_pitch_04": "...",
+	"s_pitch_06": "t_pitch_06",
+	"p_site_01": "t_site_01",
+	"p_site_02": "...",
+	"s_climb_01": "t_climb_01",
+	"s_climb_07": "t_climb_07",
+	"s_climb_09": "t_climb_09",
+	"s_climb_12": "t_climb_12",
+	"s_mech_01": "t_mech_01",
+	"s_mech_03": "t_mech_03",
+	"s_mech_06": "t_mech_06",
+	"s_mech_11": "t_mech_11",
+	"p_mech_01": "",
+	"s_end_01": "t_end_01",
+	"s_end_02": "t_end_02",
+	"s_end_03": "t_end_03",
+	"p_end_01": "...",
+	"s_end_04": "t_end_04",
 }
 
 
@@ -89,6 +151,21 @@ const LINES := {
 static func clip(id: String) -> AudioStream:
 	var p := DIR + id + ".wav"
 	return load(p) if ResourceLoader.exists(p) else null
+
+
+## The line as it is said to whoever is playing (user, 2026-11-21: Sambo has his own lines for Tommy, who is "not an old man like Prog", and Tommy says next to nothing). As Prog,
+## the line itself. As Tommy: his own version if it has one, "..." for a silent beat, "" when it is left out (Prog's own lines are, unless TOMMY says otherwise).
+static func as_played(id: String) -> String:
+	if Game.char_pick != "tommy":
+		return id
+	if TOMMY.has(id):
+		return String(TOMMY[id])
+	return "" if who(id) == "PROG" else id
+
+
+## Tommy's silent beat in a talk: his name over a held stare, no voice
+static func silent_beat() -> Dictionary:
+	return {"text": "...", "who": "TOMMY", "voice": null, "hold_t": 2.2}
 
 
 static func who(id: String) -> String:

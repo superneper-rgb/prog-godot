@@ -7,6 +7,8 @@ extends Node3D
 ##   look     the pilot in the hatch looks where he is told (or at the phone); the head, his steering, jerks after him a beat late, in steps, as in the species' idle
 ##   talk     the lid flaps on its hinge and the pilot bobs while a line plays; his free hand makes a point now and then
 ##   gesture  &"point" (the free hand at `point_at`), &"fists" (both up and shaking: a fit), &"hips" (the free hand on his hip), &"" none
+##   hands, feet, lean   a cutscene can put either hand or foot on a world point (hand_l / hand_r / foot_l / foot_r with a weight) and bend his back (lean): the finale's climb
+##                       onto the man-basket's rail. (The model's lower arms came skinned to his thighs; _fix_arm_skin() puts them back on the arm at load.)
 ## The owner moves the node (position, rotation.y = yaw: he faces +Z) and sets `speed` (m/s, picks and paces the clip). split(&"head" / &"body" / &"all"): this copy shows only the head (with the pilot
 ## in it), only the body, or all of him; the crane's snap is one copy of each.
 
@@ -32,6 +34,17 @@ var look_target := Vector3.ZERO      # world
 var gesture := &""
 var point_at := Vector3.ZERO         # world
 var ring_on := true
+# hands and feet put on a point (world; a cutscene sets them, weight 0 = off): his hands on a rail or a rope, his feet on a rung (two-bone IK, after everything else)
+var hand_l := Vector3.ZERO
+var hand_l_w := 0.0
+var hand_r := Vector3.ZERO
+var hand_r_w := 0.0
+var foot_l := Vector3.ZERO
+var foot_l_w := 0.0
+var foot_r := Vector3.ZERO
+var foot_r_w := 0.0
+var lean := 0.0                      # radians his back bends forward (spine and chest; < 0 back)
+var head_droop := Vector2.ZERO       # radians the head hangs limp: x chin down onto his chest, y lolled over to his right (the finale's hang sets it)
 # props
 var stick: MeshInstance3D
 var phone: Node3D
@@ -75,9 +88,103 @@ func _init() -> void:
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	anim.play(&"idle")
 	_clip = "idle"
-	_meshes[&"all"] = mesh_i.mesh
+	_meshes[&"all"] = _fix_arm_skin(mesh_i.mesh)
+	mesh_i.mesh = _meshes[&"all"]
 	mesh_i.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_build_props()
+
+
+static var _skin_fixed: Mesh = null
+
+
+## The disguised model's lower arms and hands came skinned to its THIGHS (the auto-weights took the nearest bone: his hands hang beside his legs), and its forearms mostly to the
+## upper arm: any pose that lifts an arm left the lower arm hanging at his hip, stretched (user, 2026-11-19: "his arms bent around and torn into weird unrealistic positions"). Fixed
+## once at load: a vertex on a leg or arm bone that lies nearer the arm's chain than the leg's goes to the arm, its share split along the chain (upper arm, forearm past the elbow,
+## hand past the wrist, blended over a few cm at each joint). Body weights (chest, shoulder) on a vertex are kept.
+func _fix_arm_skin(src: Mesh) -> Mesh:
+	if _skin_fixed != null:
+		return _skin_fixed
+	var a: Array = src.surface_get_arrays(0)
+	var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var wts: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	var per := bones.size() / maxi(1, verts.size())
+	var sk := mesh_i.skin
+	var bind := {}      # bone name -> bind index
+	for b in sk.get_bind_count():
+		bind[String(sk.get_bind_name(b))] = b
+	var rest := func(n: String) -> Vector3: return skel.get_bone_global_rest(B[n]).origin
+	for side: String in ["L", "R"]:
+		var S: Vector3 = rest.call("upper_arm." + side)
+		var E: Vector3 = rest.call("forearm." + side)
+		var W: Vector3 = rest.call("hand." + side)
+		var F := W + (W - E).normalized() * 0.2
+		var H: Vector3 = rest.call("thigh." + side)
+		var K: Vector3 = rest.call("shin." + side)
+		var A: Vector3 = rest.call("foot." + side)
+		var lu := S.distance_to(E)
+		var lf := E.distance_to(W)
+		var arm_b := [bind["upper_arm." + side], bind["forearm." + side], bind["hand." + side]]
+		var leg_b := [bind["thigh." + side], bind["shin." + side], bind["foot." + side]]
+		var sgn := 1.0 if S.x > 0.0 else -1.0
+		for v in verts.size():
+			var p := verts[v]
+			if p.x * sgn < 0.15 or p.y > S.y + 0.1:
+				continue
+			var on_leg := 0.0
+			var on_arm := 0.0
+			for k in per:
+				var bi := bones[v * per + k]
+				if leg_b.has(bi):
+					on_leg += wts[v * per + k]
+				elif arm_b.has(bi):
+					on_arm += wts[v * per + k]
+			if on_leg + on_arm < 0.01:
+				continue
+			# where along the arm (metres from the shoulder) and how far off it; and how far off the leg
+			var best := 1e9
+			var s := 0.0
+			for seg: Array in [[S, E, 0.0], [E, W, lu], [W, F, lu + lf]]:
+				var c := Geometry3D.get_closest_point_to_segment(p, seg[0], seg[1])
+				var d := p.distance_to(c)
+				if d < best:
+					best = d
+					s = float(seg[2]) + (seg[0] as Vector3).distance_to(c)
+			var dl := minf(p.distance_to(Geometry3D.get_closest_point_to_segment(p, H, K)), p.distance_to(Geometry3D.get_closest_point_to_segment(p, K, A)))
+			if on_leg > 0.0 and dl <= best:
+				continue      # (really the leg)
+			var share := on_leg + on_arm
+			var w_fore := clampf((s - (lu - 0.05)) / 0.1, 0.0, 1.0)
+			var w_hand := clampf((s - (lu + lf - 0.03)) / 0.06, 0.0, 1.0)
+			var arm_w := [share * (1.0 - w_fore), share * w_fore * (1.0 - w_hand), share * w_hand]
+			# the vertex's other (body) weights stay; the arm's three go in; the biggest four kept, summing to 1
+			var ws := {}
+			for k in per:
+				var bi := bones[v * per + k]
+				if not leg_b.has(bi) and not arm_b.has(bi) and wts[v * per + k] > 0.0:
+					ws[bi] = ws.get(bi, 0.0) + wts[v * per + k]
+			for j in 3:
+				if arm_w[j] > 0.0:
+					ws[arm_b[j]] = arm_w[j]
+			var keys := ws.keys()
+			keys.sort_custom(func(x: int, y: int) -> bool: return ws[x] > ws[y])
+			var tot := 0.0
+			for j in mini(per, keys.size()):
+				tot += ws[keys[j]]
+			for k in per:
+				if k < keys.size():
+					bones[v * per + k] = keys[k]
+					wts[v * per + k] = ws[keys[k]] / tot
+				else:
+					bones[v * per + k] = 0
+					wts[v * per + k] = 0.0
+	a[Mesh.ARRAY_BONES] = bones
+	a[Mesh.ARRAY_WEIGHTS] = wts
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, src.surface_get_format(0) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+	m.surface_set_material(0, src.surface_get_material(0))
+	_skin_fixed = m
+	return m
 
 
 # ---------------------------------------------------------------------------------------------- the frame
@@ -117,6 +224,11 @@ func mouth_world() -> Vector3:
 
 func head_world() -> Vector3:
 	return skel.global_transform * skel.get_bone_global_pose(B["head"]).origin
+
+
+## The model's rest space, carried by the head bone, to world: a point placed on the rest model (the finale's noose round his neck) goes where the head takes it
+func head_xf() -> Transform3D:
+	return skel.global_transform * skel.get_bone_global_pose(B["head"]) * skel.get_bone_global_rest(B["head"]).affine_inverse()
 
 
 ## Dialogue actor: look at the one talking to him (the pilot does; the head follows), back to the phone after
@@ -196,6 +308,10 @@ func _phone_point() -> Vector3:
 
 func _pose(dt: float) -> void:
 	var up := Vector3.UP
+	skel.reset_bone_pose(B["spine"])      # (no clip keys the spine: a bend would add up frame on frame)
+	if absf(lean) > 1e-4:      # (before the arms, so a hand put on a point still reaches it)
+		_turn(B["spine"], Vector3.RIGHT, lean * 0.5)
+		_turn(B["chest"], Vector3.RIGHT, lean * 0.5)
 	# ---- the selfie stick arm
 	var sh: Vector3 = _g(B["upper_arm.R"]).origin
 	var P := _phone_point()
@@ -231,6 +347,11 @@ func _pose(dt: float) -> void:
 		if _sel < 0.5:      # (both fists only when the stick is not up)
 			_ik(B["upper_arm.R"], B["forearm.R"], B["hand.R"], Vector3(-0.26, 1.62 - shake, 0.24), Vector3(-1.0, -0.5, -0.4), _fist_w * (1.0 - _sel))
 	_ik(B["upper_arm.L"], B["forearm.L"], B["hand.L"], gt, Vector3(1.0, -0.8, -0.2), gw)
+	# ---- hands and feet a cutscene has put somewhere (elbows out and back, knees forward)
+	_ik(B["upper_arm.L"], B["forearm.L"], B["hand.L"], _to_skel(hand_l), Vector3(1.0, -0.4, -0.6), hand_l_w)
+	_ik(B["upper_arm.R"], B["forearm.R"], B["hand.R"], _to_skel(hand_r), Vector3(-1.0, -0.4, -0.6), hand_r_w)
+	_ik(B["thigh.L"], B["shin.L"], B["foot.L"], _to_skel(foot_l), Vector3(0.2, 0.0, 1.0), foot_l_w)
+	_ik(B["thigh.R"], B["shin.R"], B["foot.R"], _to_skel(foot_r), Vector3(-0.2, 0.0, 1.0), foot_r_w)
 	# ---- the pilot looks; the head (his steering) jerks after him, in steps
 	var tgt := _to_skel(look_target) if look_on else P
 	var hp: Vector3 = _g(B["pilot"]).origin
@@ -246,6 +367,9 @@ func _pose(dt: float) -> void:
 	_head_yaw = lerpf(_head_yaw, _head_goal, 1.0 - exp(-dt * 16.0))
 	_turn(B["head"], up, _head_yaw)
 	var right := Vector3.RIGHT.rotated(up, _head_yaw)
+	if head_droop != Vector2.ZERO:      # (about his rest axes: +X tips the chin down, +Z tips the top of the head over to his right, -X)
+		_turn(B["head"], right, head_droop.x)
+		_turn(B["head"], Vector3.BACK.rotated(up, _head_yaw), head_droop.y)
 	_turn(B["pilot"], up, _pilot_yaw - _head_yaw)
 	_turn(B["pilot"], right, -_pilot_pitch * 0.6 + _talk_k * 0.08 * sin(_t * 13.0))
 	# ---- talking: the lid flaps on its hinge, the lever works
