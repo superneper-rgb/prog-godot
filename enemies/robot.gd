@@ -159,6 +159,11 @@ var light: StringName:
 var hostile: bool:
 	get:
 		return light == &"red"
+## which side its gun is on, for where the bolt starts: -1 the robot's right (the FOINT UNIT's box cannon, 2026-12-01), +1 its left (the old BREAKER art the FOINT heavies
+## still wear, and every other kind that shoots through this code, as before)
+var gun_side: float:
+	get:
+		return -1.0 if get_script() == Robot and not drone and heavy_kind == "" else 1.0
 var token_kind: StringName:
 	get:
 		return atk if state == &"windup" or state == &"attack" else &""
@@ -889,8 +894,9 @@ func _attack(dt: float, P: Player, dx: float, dz: float, dist: float) -> void:
 				spot_t = 1e3
 			var s := sin(yaw)
 			var c := cos(yaw)
-			var ox := x + s * 1.15 + c * 0.5
-			var oz := z + c * 1.15 - s * 0.5
+			var gs := gun_side
+			var ox := x + s * 1.15 + c * 0.5 * gs
+			var oz := z + c * 1.15 - s * 0.5 * gs
 			var oy := y + 1.62
 			var ddx := P.x - ox
 			var ddy := P.y + 1.1 - oy

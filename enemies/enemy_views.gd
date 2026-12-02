@@ -25,7 +25,7 @@ func warm_draw(on: bool) -> void:
 ## JS fx.setup(combat): a view for every robot the level's combat already holds (the range robots Combat builds itself).
 func setup(en: Enemies) -> void:
 	# JS warms one of every kind at load, so a level that spawns one mid-play does not build its textures or compile its shaders then
-	for bt: RigidBatch in [RobotGfx.get_shared().batch, RobotGfx.get_shared().debris, DroneView.get_batch()]:
+	for bt: RigidBatch in [FointUnitView.get_model().batch, RobotGfx.get_shared().batch, RobotGfx.get_shared().debris, DroneView.get_batch()]:
 		if not _batches.has(bt):
 			_batches.append(bt)
 		bt.warm()
@@ -75,10 +75,14 @@ func add_for(rb: Robot) -> void:
 		bv = MarrowWardenView.new(rb)
 	elif rb is BriarDervish:
 		bv = BriarDervishView.new(rb)
+	elif rb is Crystalback:
+		bv = CrystalbackView.new(rb)
 	elif rb is Whirligig:
 		bv = WhirligigView.new(rb)
 	elif rb is Snapstilt:
 		bv = SnapstiltView.new(rb)
+	elif rb is BadDream:
+		bv = BadDreamView.new(rb)
 	elif rb is Tethered:
 		bv = TetheredView.new(rb)
 	elif rb is Taken:
@@ -93,14 +97,25 @@ func add_for(rb: Robot) -> void:
 		bv = PhoniwormView.new(rb)
 	elif rb is WorkerBot:
 		bv = WorkerBotView.new(rb)
+	elif rb.drone:
+		bv = DroneView.new(rb)
+	elif rb.heavy_kind != "":      # the FOINT heavies still wear the old BREAKER art
+		bv = RobotView.new(rb)
 	else:
-		bv = DroneView.new(rb) if rb.drone else RobotView.new(rb)
+		bv = FointUnitView.new(rb)
 	var bt: Variant = bv.get(&"batch")
 	if bt != null and not _batches.has(bt):
 		_batches.append(bt)
 		(bt as RigidBatch).warm()
 	bots.append(bv)
 	bot_by_id[rb.id] = bv
+
+
+## A level dressed an enemy after it spawned (a FOINT heavy: heavy_kind set): it gets the view that kind wears now. Call it at spawn time, never from inside a view's update.
+func redress(rb: Robot) -> void:
+	if bot_by_id.has(rb.id):
+		remove_for(rb)
+		add_for(rb)
 
 
 ## JS despawnEnemy

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tabora · Map Viewer</title>
+  <style>
+    :root { color-scheme: dark; font: 14px/1.45 system-ui, sans-serif; color: #ecf5ed; background: #101a23; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto minmax(260px, 1fr) auto; }
+    header, footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px clamp(14px, 3vw, 28px); background: #151f29; }
+    header { border-bottom: 1px solid #334b50; }
+    footer { border-top: 1px solid #334b50; color: #b6cec9; }
+    h1 { margin: 0; font-size: clamp(20px, 3vw, 28px); letter-spacing: -.045em; line-height: 1; }
+    .heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
+    .heading span { color: #b6cec9; }
+    .controls, .layers { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button { color: inherit; background: #1e3039; border: 1px solid #3c595d; border-radius: 7px; font: inherit; font-weight: 600; padding: 7px 11px; cursor: pointer; }
+    button:hover { background: #2b4650; }
+    button:disabled { opacity: .58; cursor: default; }
+    button[aria-pressed="true"] { background: #39544e; border-color: #a9dfbd; }
+    button.reload { color: #102621; background: #a9dfbd; border-color: #a9dfbd; }
+    button.reload:hover { background: #c4ebd2; }
+    :focus-visible { outline: 2px solid #bcf0cc; outline-offset: 3px; }
+    main { position: relative; min-height: 0; background: radial-gradient(ellipse at 50% 29%, #29494b 0%, #1b303c 54%, #141c2b 100%); }
+    canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    main[data-flying] canvas { cursor: crosshair; }
+    #aim { position: absolute; top: 50%; left: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%); pointer-events: none; }
+    #aim::before, #aim::after { content: ''; position: absolute; top: 50%; left: 50%; width: 100%; height: 1px; transform: translate(-50%, -50%); background: #fff3df; box-shadow: 0 0 3px #21170d; }
+    #aim::after { transform: translate(-50%, -50%) rotate(90deg); }
+    .layers { position: absolute; left: clamp(10px, 2vw, 22px); bottom: clamp(10px, 2vw, 22px); max-width: calc(100% - 20px); border: 1px solid #3c595d; background: #151f29ee; padding: 6px 10px; border-radius: 8px; gap: 2px 12px; }
+    .layers label { display: inline-flex; align-items: center; gap: 5px; padding: 5px 0; cursor: pointer; }
+    .layers input { accent-color: #a9dfbd; }
+    .layers input:disabled + span { opacity: .55; }
+    #status[data-error] { color: #ffb2a8; }
+    #load-message { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: max-content; max-width: 85%; text-align: center; margin: 0; }
+    @media (pointer: coarse) { button, .layers label { min-height: 44px; } }
+  </style>
+  <script type="importmap">
+    {"imports":{"three":"/vendor/build/three.module.js"}}
+  </script>
+</head>
+<body>
+  <header>
+    <div class="heading"><h1>Tabora</h1><span>Moonlit swamp</span></div>
+    <div class="controls" aria-label="Map controls">
+      <button id="fly" type="button" aria-pressed="false" disabled>Fly mode</button>
+      <button id="shore" type="button" disabled>Shore view</button>
+      <button id="overview" type="button" disabled>Overview</button>
+      <button id="top" type="button" disabled>Top view</button>
+      <button id="reload" class="reload" type="button" disabled>Reload map</button>
+    </div>
+  </header>
+  <main id="viewport" aria-label="Interactive 3D view of Tabora">
+    <canvas id="map" aria-label="Tabora 3D map. Use arrow keys to orbit, Shift with arrows to pan, and plus or minus to zoom." tabindex="0"></canvas>
+    <div id="aim" aria-hidden="true" hidden></div>
+    <p id="load-message">Loading Tabora…</p>
+    <div class="layers" role="group" aria-label="Map layers">
+      <label><input type="checkbox" value="Terrain" checked disabled><span>Terrain</span></label>
+      <label><input type="checkbox" value="Ties" checked disabled><span>Structures</span></label>
+      <label><input type="checkbox" value="Shrubs" checked disabled><span>Vegetation</span></label>
+    </div>
+  </main>
+  <footer>
+    <span id="camera-help">Drag to orbit · Right-drag to pan · Scroll to zoom</span>
+    <output id="fly-speed" aria-label="Flight speed" hidden></output>
+    <span id="status" role="status">Reading map</span>
+  </footer>
+  <script type="module" src="/viewer.mjs"></script>
+</body>
+</html>

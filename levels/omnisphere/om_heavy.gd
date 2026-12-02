@@ -95,6 +95,7 @@ static func install(p_r: Robot, p_variant: String, root: Node3D) -> OmHeavy:
 	o.T = TUNE[o.variant]
 	p_r.heavy = true
 	p_r.heavy_kind = o.variant
+	Game.enemy_views.redress(p_r)      # (spawned as a FOINT UNIT a moment ago: a heavy still wears the old BREAKER art, RobotView)
 	p_r.max = v.hp
 	p_r.hp = v.hp
 	p_r.r = 0.72 * float(v.scale) / 1.3

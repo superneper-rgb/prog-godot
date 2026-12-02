@@ -1,0 +1,70 @@
+{
+  "note": "Made 2026-11-30 for the Glassgullet, the swamp's water serpent (enemies/crystalback_view.gd plays them; first made for the Glassgullet, kept for the Crystal-back that replaced it). ElevenLabs sound effects (node tools/apis.mjs eleven sfx, decoded by tools/underfoint_audio/decode.mjs).",
+  "effects": [
+    {
+      "id": "breach",
+      "provider": "ElevenLabs",
+      "seconds": 3,
+      "influence": 0.5,
+      "usedBy": "enemies/crystalback_view.gd",
+      "prompt": "A huge sea serpent bursting up out of a dark swamp pool at night: one massive explosive splash, a deep whoosh, heavy water cascading back down. No music, no voice."
+    },
+    {
+      "id": "roar",
+      "provider": "ElevenLabs",
+      "seconds": 2.6,
+      "influence": 0.5,
+      "usedBy": "enemies/crystalback_view.gd",
+      "prompt": "The cry of a giant eel-like swamp serpent: an eerie wet resonant warble with a glassy ringing overtone, like a whale call sung through a crystal throat, menacing and alien. No music, no human voice."
+    },
+    {
+      "id": "charge",
+      "provider": "ElevenLabs",
+      "seconds": 1.3,
+      "influence": 0.55,
+      "usedBy": "enemies/crystalback_view.gd",
+      "prompt": "A crystal energy beam charging up: a rising glassy shimmering whine over a deep pulsing hum, building fast to a peak. Sci-fi, no music."
+    },
+    {
+      "id": "beam",
+      "provider": "ElevenLabs",
+      "seconds": 4,
+      "influence": 0.55,
+      "usedBy": "enemies/crystalback_view.gd",
+      "prompt": "A continuous intense laser beam burning: crackling sizzling energy hum with a glassy ringing tone and hissing steam, steady and even, seamless loop. No music.",
+      "loop": true
+    },
+    {
+      "id": "dive",
+      "provider": "ElevenLabs",
+      "seconds": 2.5,
+      "influence": 0.5,
+      "usedBy": "enemies/crystalback_view.gd",
+      "prompt": "A huge serpent diving back under swamp water: a big heavy splash, deep gulping slosh, bubbles, water closing over it. No music."
+    },
+    {
+      "id": "strike",
+      "provider": "ElevenLabs",
+      "seconds": 1.2,
+      "influence": 0.5,
+      "usedBy": "enemies/crystalback_view.gd",
+      "prompt": "A giant serpent's head slamming down onto wet mud: a heavy wet thud, a snap of jaws, mud splattering. No music."
+    },
+    {
+      "id": "pain",
+      "provider": "ElevenLabs",
+      "seconds": 0.9,
+      "influence": 0.5,
+      "usedBy": "enemies/crystalback_view.gd",
+      "prompt": "A giant eel creature hurt: a short sharp glassy shriek, wet and warbling. No human voice, no music."
+    },
+    {
+      "id": "death",
+      "provider": "ElevenLabs",
+      "seconds": 4.5,
+      "influence": 0.5,
+      "usedBy": "enemies/crystalback_view.gd",
+      "prompt": "A giant crystal serpent dying: a long falling warbling wail, glass cracking and shattering, then a huge body crashing down into water. No music, no human voice."
+    }
+  ]
+}

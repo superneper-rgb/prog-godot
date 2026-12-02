@@ -2,12 +2,13 @@ class_name SwampLevel
 extends Level
 ## THE MOONLIT SWAMP (working name; level id `swamp`): where the train goes through SERN's portal at the end of UNDERFOINT. It crashes into a glowing swamp a long way from FOINT CITY.
 ## A collectathon: three small villages of odd creatures live out here, each holding a part they took off a ship that crashed between them, and each will trade its part only for
-## enough DORBATELEPHINIUM crystals. The crystals grow in ore you break, guarded by the swamp's plants; in the bramble rings the Briar Dervish comes up out of the ground and drops one.
+## enough DORBATELEPHINIUM crystals. The crystals grow in ore you break, guarded by the swamp's plants; in eight deep pools a Crystal-back, a serpent with them grown through its back, comes up
+## and burns a beam after you, and spills them when it dies (enemies/crystalback.gd; it took the Briar Dervish's place here 2026-11-30, the user's call).
 ## Built 2026-11-26 as a slice (the crash, the Lampmoths), the rest 2026-11-28: the Bowlfish (sw_bowlfish.gd) and the Mossback ticks living on Mother (sw_mossback.gd), the ship and the flight home (sw_ship.gd).
 ## Pieces: the floor and water sw_ground.gd, plants sw_flora.gd, the villages sw_village.gd (Lampmoths) / sw_bowlfish.gd / sw_mossback.gd, crystals sw_crystals.gd, fights sw_fights.gd,
 ## the crash sw_crash.gd, the ship sw_ship.gd.
 ## The fights follow Tabora's balance (Ratchet & Clank 2, the user asked for it 2026-11-28): ground packs (Snapstilts, its dune crawlers) almost always travel with fliers (Whirligigs,
-## its sandflies), and the big one that bursts out of the ground (the Briar Dervish, its dune monster) is a crystal source of its own: about a third of the swamp's crystals.
+## its sandflies), and the big one that bursts up and sweeps a beam (the Crystal-back, its dune monster) is a crystal source of its own.
 
 const SPAWN := {"x": 6.9, "y": 0.6, "z": -64.9, "yaw": 0.35}            # where the crash leaves Prog standing
 const SPAWN_VILLAGE := {"x": -33.0, "y": 0.8, "z": 8.0, "yaw": -0.6}
@@ -16,6 +17,7 @@ const MOON_DIR := Vector3(0.22, 0.36, 0.91)      # from the ground to the moon: 
 const CLEARINGS: Array[Vector3] = [Vector3(0.0, -76.0, 10.0), Vector3(-2.0, -60.0, 7.0), Vector3(8.0, -64.0, 9.0), Vector3(-42.0, 20.0, 15.0), Vector3(24.0, -34.0, 3.5),
 	Vector3(33.0, -26.0, 3.5), Vector3(-58.0, -40.0, 9.0), Vector3(46.0, 38.0, 12.0), Vector3(61.0, -6.0, 13.0), Vector3(70.0, 2.6, 6.0), Vector3(-8.0, 52.0, 15.0), Vector3(-10.0, 74.0, 5.0),
 	Vector3(-15.0, -73.0, 5.0), Vector3(11.5, -61.5, 4.0), Vector3(15.0, -76.0, 5.0), Vector3(9.0, -58.0, 4.0),      # (these four: where the crash's cameras stand)
+	Vector3(1.0, -110.0, 11.0), Vector3(1.0, -95.0, 10.0), Vector3(2.0, -84.0, 9.0),      # (2026-11-29: clear sightline for the portal and train drop)
 	Vector3(66.0, 60.0, 15.0), Vector3(24.0, 102.0, 15.0), Vector3(74.0, 20.0, 12.0), Vector3(54.0, 112.0, 12.0), Vector3(-62.0, 68.0, 12.0), Vector3(-46.0, -80.0, 11.0), Vector3(4.0, 6.0, 7.0),
 	Vector3(60.0, 92.0, 11.0), Vector3(78.0, -44.0, 6.0), Vector3(-6.0, 104.0, 9.0), Vector3(-34.0, 122.0, 22.0), Vector3(40.0, 130.0, 4.0), Vector3(78.0, 80.0, 4.0), Vector3(-70.0, 40.0, 4.0),
 	Vector3(20.0, 54.0, 3.0), Vector3(29.0, 63.0, 3.0)]      # (2026-11-28: the Bowlfish, the ship, the four new rings, the new crystal sites, Mother)
@@ -31,29 +33,34 @@ const ORES := [["knee_a", 24.0, -99.0, -34.0], ["knee_b", 33.0, -99.0, -26.0], [
 	["ship_a", 15.0, -99.0, 95.0], ["ship_b", 33.0, -99.0, 108.0], ["ship_c", 31.0, -99.0, 95.0], ["mother_a", -9.0, -99.0, 99.0], ["mother_b", -20.0, -99.0, 92.0], ["mother_c", -2.0, -99.0, 108.0],
 	["glowmere_a", 55.0, -99.0, 88.0], ["glowmere_b", 64.0, -99.0, 95.0], ["glowmere_c", 59.0, -99.0, 99.0], ["fen_a", 75.0, -99.0, -46.0], ["fen_b", 80.0, -99.0, -41.0],
 	["lookout", -10.0, -99.0, 75.0], ["lone_causeway", -35.0, -99.0, -11.0], ["lone_east", 78.0, -99.0, 80.0], ["lone_north", 40.0, -99.0, 130.0], ["lone_west", -70.0, -99.0, 40.0]]
-## The Dervish rings (sw_fights.gd): x, z, radius, the gaps in the hedge (radians from +z, facing the causeways in)
-const RINGS := [[-8.0, 52.0, 15.5, [PI, 0.15]], [74.0, 20.0, 10.5, [-1.77, 1.2]], [54.0, 112.0, 10.5, [-1.67, 1.6]], [-62.0, 68.0, 10.5, [2.6, -0.6]], [-46.0, -80.0, 9.5, [1.35, -1.9]]]
 ## where people will be: the lights go to the glow nearest these
 const POIS: Array[Vector2] = [Vector2(4.0, -64.0), Vector2(-42.0, 20.0), Vector2(-58.0, -40.0), Vector2(28.0, -30.0), Vector2(46.0, 38.0), Vector2(-8.0, 52.0), Vector2(62.0, -2.0), Vector2(-20.0, -22.0),
 	Vector2(66.0, 60.0), Vector2(24.0, 102.0), Vector2(60.0, 92.0), Vector2(-12.0, 104.0), Vector2(74.0, 20.0), Vector2(-62.0, 68.0)]
+
+## Under its water (fx/underwater.gd, 2026-11-29): black-green murk, a few metres to see, the moon a cold violet glow through the surface
+var underwater := {"murk": Color(0.1, 0.17, 0.14), "deep": Color(0.025, 0.04, 0.035), "glow": Color(0.34, 0.36, 0.7), "vis": 8.0}
 
 ## The look (core/looks.gd): a cold moonlit night with ground mist on the water, glow that clings to the bioluminescence
 var look := {"ao": 0.8, "ao_radius": 1.3, "ao_fade": 70.0, "mist": 0.038, "mist_falloff": 0.6, "mist_y": 0.1, "mist_color": [0.14, 0.15, 0.27], "mist_gain": 1.0, "mist_glow": [0.06, 0.06, 0.12],
 	"mist_glow_pow": 6.0, "mist_light": [0.22, 0.36, 0.91], "mist_far": 420.0,
 	"bloom": 0.55, "bloom_threshold": 0.62, "bloom_knee": 0.25, "bloom_hot": 0.7, "bloom_luma": 0.3, "bloom_spread": 0.85,
-	"scurve": 0.12, "saturation": 1.08, "vibrance": 0.22, "shadow_tint": [0.92, 0.96, 1.1], "high_tint": [1.0, 1.0, 1.04], "vignette": 0.36, "vignette_tint": [0.0, 0.0, 0.03], "grain": 0.022, "sharpen": 0.22}
+	"scurve": 0.09, "lift": [0.006, 0.007, 0.012], "saturation": 1.08, "vibrance": 0.22, "shadow_tint": [0.92, 0.96, 1.1], "high_tint": [1.0, 1.0, 1.04], "vignette": 0.36, "vignette_tint": [0.0, 0.0, 0.03], "grain": 0.022, "sharpen": 0.22}
 
 var ground: SwGround
 var flora: SwFlora
 var crystals: SwCrystals
 var fights: SwFights
 var climb: SwClimb
+var regions: SwRegions
+var looks: SwLooks                 # each region's own look (sw_looks.gd, 2026-11-30)
 var village: SwVillage
 var bowlfish: SwBowlfish
 var mossback: SwMossback
 var ship: SwShip
 var crash: SwCrash
+var music: SwampMusic
 var ambience: AudioStreamPlayer
+var _sky_node: MeshInstance3D      # (it follows the camera: since 2026-11-29 the swamp reaches past its 500 m radius)
 ## the level's cutscene while one runs (core/game.gd and core/view.gd read it): the crash, Mother's cough, the flight home
 var cine: Variant:
 	get:
@@ -77,57 +84,92 @@ var _wakes := PackedVector4Array([Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vect
 
 func build() -> void:
 	SnapstiltView.warm()      # (its first build takes about half a second: never mid-play)
+	CrystalbackView.warm(self)      # (the serpents' model, materials and sounds, drawn once out of sight)
+	Game._lt("sw_snapwarm")      # (where the load goes: Game.load_timing)
 	_textures()
 	_materials()
 	_render_state()
+	Game._lt("sw_mats")      # (where the load goes: Game.load_timing)
 	ground = SwGround.new(world)
 	ground.bake()
+	Game._lt("sw_bake")      # (where the load goes: Game.load_timing)
 	ground.build(self, mats["ground"])
 	world.water = ground.surf
 	water_mat.set_shader_parameter(&"floor_h", ground.tex)
 	water_mat.set_shader_parameter(&"floor_rect", ground.tex_rect())
 	ground.water(self, water_mat)
+	Game._lt("sw_ground")      # (where the load goes: Game.load_timing)
 	_sky()
 	_edge()
-	flora = SwFlora.new(self, CLEARINGS)
+	Game._lt("sw_sky_edge")      # (where the load goes: Game.load_timing)
+	var clear: Array[Vector3] = CLEARINGS.duplicate()
+	clear.append_array(SwRegions.CLEARINGS)
+	flora = SwFlora.new(self, clear)
+	flora.thin = SwRegions.THIN
 	flora.build()
+	Game._lt("sw_flora")      # (where the load goes: Game.load_timing)
 	flora.patch(Vector2(-58.0, -40.0), 11.0, 140, [SwFlora.MINT, SwFlora.CYAN, SwFlora.VIOLET], 1.4, 4.2)      # Glowhollow: the extra-glowy one
 	flora.patch(Vector2(-42.0, 20.0), 14.0, 30, [SwFlora.CYAN, SwFlora.MINT], 0.9, 2.0)
 	flora.patch(Vector2(60.0, 92.0), 10.0, 120, [SwFlora.VIOLET, SwFlora.CYAN, SwFlora.MINT], 1.4, 4.2)      # the Glowmere: the second extra-glowy one (2026-11-28)
 	flora.patch(Vector2(66.0, 60.0), 13.0, 26, [SwFlora.VIOLET, SwFlora.CYAN], 0.9, 2.0)
+	looks = SwLooks.new(self)      # the regions' own looks: ground tint, scatter, glow (2026-11-30; before the patches are flushed and the lights placed, so their glow counts)
+	add_child(looks)
+	looks.build()
 	flora.flush_patches()
-	flora.lights(28, POIS)      # (22 before the north was added)
+	var pois: Array[Vector2] = POIS.duplicate()
+	pois.append_array(SwRegions.POIS)
+	flora.lights(40, pois)      # (22 before the north was added, 28 before the regions, 2026-11-29; they fade out with distance)
+	Game._lt("sw_patches_lights")      # (where the load goes: Game.load_timing)
 	climb = SwClimb.new(self)
 	add_child(climb)
 	climb.build()
+	Game._lt("sw_climb")      # (where the load goes: Game.load_timing)
+	regions = SwRegions.new(self)
+	add_child(regions)
+	regions.build()
+	Game._lt("sw_regions")      # (where the load goes: Game.load_timing)
 	crystals = SwCrystals.new(self)
 	add_child(crystals)
 	var ores := ORES.duplicate(true)
+	ores.append_array(SwRegions.ORES.duplicate(true))
 	for o: Array in ores:
 		if o[0] == "cypress_top":
 			o[2] = climb.base().y + SwClimb.TOP
+		elif float(o[2]) == -98.0:      # on a landmark (sw_regions.gd): its height, and where it really is
+			o[2] = regions.top_of(String(o[0]))
+			if regions.spots.has(o[0]):
+				var sp: Vector2 = regions.spots[o[0]]
+				o[1] = sp.x
+				o[3] = sp.y
 	crystals.build(ores)
+	Game._lt("sw_crystals")      # (where the load goes: Game.load_timing)
 	fights = SwFights.new(self)
 	add_child(fights)
-	for rg: Array in RINGS:
-		_bramble_ring(Vector2(rg[0], rg[1]), rg[2], rg[3])
 	_stones(Vector2(46.0, 38.0), 9.5, 7)
+	Game._lt("sw_stones")      # (where the load goes: Game.load_timing)
 	village = SwVillage.new(self)
 	add_child(village)
 	village.build()
 	village.talkers()
+	Game._lt("sw_village")      # (where the load goes: Game.load_timing)
 	bowlfish = SwBowlfish.new(self)
 	add_child(bowlfish)
 	bowlfish.build()
+	Game._lt("sw_bowlfish")      # (where the load goes: Game.load_timing)
 	mossback = SwMossback.new(self)
 	add_child(mossback)
 	mossback.build()
+	Game._lt("sw_mossback")      # (where the load goes: Game.load_timing)
 	ship = SwShip.new()
 	add_child(ship)
 	ship.setup(self)
+	Game._lt("sw_ship")      # (where the load goes: Game.load_timing)
 	crash = SwCrash.new()
 	add_child(crash)
 	crash.setup(self)
+	music = SwampMusic.new()
+	add_child(music)
+	Game._lt("sw_crash")      # (where the load goes: Game.load_timing)
 	_stages()
 	world.spawn = SPAWN.duplicate()
 	world.target_spots = []
@@ -148,7 +190,7 @@ func _stages() -> void:
 			"done": func(_k: Blockout, _p: Player, _c: Combat) -> bool: return Game.story_get("swMetElder")},
 	]})
 	bo.stage({"id": "parts", "quiet": true, "name": "The ship's parts", "spawn": SPAWN_VILLAGE, "objectives": [
-		{"id": "parts", "label": "The ship", "text": "The swamp's villages took the ship apart. Trade them DORBATELEPHINIUM crystals for its parts: break the ore, and the Dervish rings hold more.", "kind": "custom", "guide": false,
+		{"id": "parts", "label": "The ship", "text": "The swamp's villages took the ship apart. Trade them DORBATELEPHINIUM crystals for its parts: break the ore, and the serpents in the deep pools grow more on their backs.", "kind": "custom", "guide": false,
 			"detail": func() -> String: return "%d / 3 parts  ·  %d crystals" % [parts_count(), crystals.count()],
 			"done": func(_k: Blockout, _p: Player, _c: Combat) -> bool: return parts_count() >= 3},
 	]})
@@ -195,11 +237,13 @@ func on_enter() -> void:
 	bo.on_level_entered()
 	if _from_portal and int(bo.state.get("stage", 0)) != 0:      # (a save further on: back to the crash)
 		bo.load_cp("crash")
+	Game.music = music
 	_ambience()
 
 
 func start_music() -> void:
-	pass
+	if music != null and not music.playing:
+		music.play()
 
 
 ## the swamp at night: frogs, insects, water (a loop under everything)
@@ -233,6 +277,10 @@ func load_checkpoint(which: Variant) -> bool:
 
 
 func on_exit() -> void:
+	if Game.music == music:
+		Game.music = null
+	if music != null:
+		music.stop()
 	if bo != null:
 		bo.dispose()
 	var env := Game.view.env
@@ -247,6 +295,9 @@ func on_exit() -> void:
 
 
 func tick(dt: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam != null and _sky_node != null:
+		_sky_node.global_position = cam.global_position
 	if crash.on:
 		crash.update(dt)
 	bo.update(dt, Game.player, Game.combat)
@@ -254,12 +305,14 @@ func tick(dt: float) -> void:
 	crystals.update(dt)
 	fights.update(dt)
 	climb.update(dt)
+	regions.update(dt)
+	looks.update(dt)
 	var d := fights.boss_alive()
 	if d == null:
 		bo.boss_bar(null)
 	else:
-		var label := "WOUND UP" if d.mv == &"wound" else ("DIZZY" if d.dizzy else ("UNDERGROUND" if d.under else ""))
-		bo.boss_bar({"name": d.boss_bar, "f": maxf(0.0, d.hp) / d.max, "label": label, "hot": d.dizzy or d.mv == &"wound"})
+		var label := "UNDER THE WATER" if d.under else ""
+		bo.boss_bar({"name": d.boss_bar, "f": maxf(0.0, d.hp) / d.max, "label": label, "hot": d.mv == &"strike" or d.mv == &"recoil"})
 	village.update(dt)
 	bowlfish.update(dt)
 	mossback.update(dt)
@@ -271,6 +324,8 @@ func tick(dt: float) -> void:
 	crystals.hud.hold(hold)
 	if ambience != null:
 		ambience.volume_db = lerpf(ambience.volume_db, -40.0 if hush else -9.0, minf(1.0, dt * 3.0))
+	if music != null:
+		music.update_for(self, Game.frame_real_dt)
 
 
 # ---- the build ---------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -320,8 +375,10 @@ func _materials() -> void:
 ## the light: the moon low in the north, cold and blue-violet; deep navy sky light, almost nothing coming up off the black water.
 ## The moon's shadow reaches 40 m in two cascades here (the swamp's trees cast a lot; four cascades to 72 m cost more than all the rest of the frame)
 func _render_state() -> void:
-	Game.view.apply_render_state({"background": Color("0b0d1c"), "tone_mapping": View.TONE_ACES, "exposure": 1.42, "fog": [Color("1c1f3a"), 0.0042],
-		"hemi": [Color("5a6cb4"), Color("161e22"), 2.3], "sun": [Color("b4c2ff"), 2.1], "sun_cast": true, "sun_lean": false, "clip": [0.1, 900.0]})
+	# (2026-11-30, the user: "slightly too dark". A nudge, still night: exposure 1.42, sky light 5a6cb4 / 161e22 x 2.3 and moon b4c2ff x 2.1 before; the ground's colours went up a third
+	# in sw_ground.gdshader and the look's s-curve eased 0.12 -> 0.09 with a hair of lift, so the darks stop crushing to black)
+	Game.view.apply_render_state({"background": Color("0b0d1c"), "tone_mapping": View.TONE_ACES, "exposure": 1.6, "fog": [Color("1c1f3a"), 0.0042],
+		"hemi": [Color("5d70ba"), Color("1e2832"), 2.75], "sun": [Color("b8c6ff"), 2.4], "sun_cast": true, "sun_lean": false, "clip": [0.1, 900.0]})
 	var sun := Game.view.sun
 	_sun_was = sun.transform
 	_shadow_was = [sun.directional_shadow_mode, sun.directional_shadow_max_distance, sun.light_angular_distance]
@@ -349,6 +406,7 @@ func _sky() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.extra_cull_margin = 16384.0
 	add_child(mi)
+	_sky_node = mi
 
 
 ## the edge nobody crosses: a ring of invisible walls just past the play area's line (the camera passes through)
@@ -403,49 +461,6 @@ func _stones(c: Vector2, r: float, n: int) -> void:
 	gm.mesh = glow.mesh(flora.m["lily"])
 	gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(gm)
-
-
-## The Dervish's ring: a hedge of thorned briar round a mud clearing, two gaps in it (radians from +z). Twisted vines between low posts of root, thorns sticking out of them, dull red.
-func _bramble_ring(c: Vector2, r: float, gaps: Array) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 313
-	var g := PlantBuild.Geo.new()
-	var n := 44
-	for i in n:
-		var a0 := TAU * i / n
-		var a1 := TAU * (i + 1) / n
-		var gap := false
-		for q: float in gaps:
-			if absf(wrapf(a0 - q, -PI, PI)) < 0.2 or absf(wrapf(a1 - q, -PI, PI)) < 0.2:
-				gap = true
-		if gap:
-			continue
-		var p0 := Vector3(c.x + sin(a0) * r, 0.0, c.y + cos(a0) * r)
-		var p1 := Vector3(c.x + sin(a1) * r, 0.0, c.y + cos(a1) * r)
-		p0.y = ground.ground_y(p0.x, p0.z)
-		p1.y = ground.ground_y(p1.x, p1.z)
-		for k in 3:      # three vines twisting along the segment, arching between the posts
-			var h := 0.6 + k * 0.6
-			var pts := PackedVector3Array()
-			for j in 5:
-				var u := j / 4.0
-				var p := p0.lerp(p1, u)
-				var out := Vector3(sin(lerpf(a0, a1, u)), 0.0, cos(lerpf(a0, a1, u)))
-				pts.append(p + Vector3.UP * (h + 0.5 * sin(u * PI) + rng.randf_range(-0.15, 0.15)) + out * (0.35 * sin(u * TAU + k * 2.0)))
-			var vine := PlantBuild.tube(PlantBuild.curve(pts, 3), rng.randf_range(0.11, 0.17), 0.1, 6, 0x2a1416, 0x4a2224, 0.3, i * 3.0 + k)
-			g.merge(vine)
-			for t in 3:
-				var pp := pts[1 + t]
-				var d := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.3, 0.8), rng.randf_range(-1.0, 1.0)).normalized()
-				g.merge(PlantBuild.thorn(pp + d * 0.1, d, rng.randf_range(0.25, 0.45), 0.05, 0x4a2224, 0xa8463a))
-		var m := (p0 + p1) * 0.5
-		var dd := p1 - p0
-		world.add({"kind": "box", "cx": m.x, "cz": m.z, "hx": dd.length() * 0.5 + 0.2, "hz": 0.45, "yaw": atan2(-dd.z, dd.x), "bottom": m.y - 1.0, "top": m.y + 2.3, "tag": "wall"})
-	g.smooth()
-	var mi := MeshInstance3D.new()
-	mi.name = "BrambleRing"
-	mi.mesh = g.mesh(flora.m["knee"])
-	add_child(mi)
 
 
 # ---- every frame -------------------------------------------------------------------------------------------------------------------------------------------------------------

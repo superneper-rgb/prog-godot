@@ -109,8 +109,10 @@ func instances(mesh: Mesh, xfs: Array[Transform3D], tints: PackedColorArray, sha
 		if not by.has(q):
 			by[q] = [[] as Array, PackedColorArray()]
 		(by[q][0] as Array).append(xfs[i])
-		if not tints.is_empty():
-			(by[q][1] as PackedColorArray).append(tints[i])
+		if not tints.is_empty():      # (2026-11-30: was `(by[q][1] as PackedColorArray).append(...)`, which appends to a copy: no MultiMesh here ever got its tints)
+			var cs: PackedColorArray = by[q][1]
+			cs.append(tints[i])
+			by[q][1] = cs
 	var first: MultiMeshInstance3D = null
 	for q: Vector2i in by:
 		var xs: Array[Transform3D] = []
@@ -163,6 +165,21 @@ func tints(n: int, k: float) -> PackedColorArray:
 	return out
 
 
+static func _white(n: int) -> PackedColorArray:
+	var out := PackedColorArray()
+	out.resize(n)
+	out.fill(Color.WHITE)
+	return out
+
+
+## each instance's tint times what its region does to that kind of plant (levels/swamp/sw_looks.gd, 2026-11-30: greyer crowns on the Flats, olive in the Barrens, cold at the Giant...)
+static func by_region(xfs: Array[Transform3D], t: PackedColorArray, kind: String) -> PackedColorArray:
+	for i in t.size():
+		var o := xfs[i].origin
+		t[i] = t[i] * SwLooks.tint(o.x, o.z, kind)
+	return t
+
+
 func foot(x: float, z: float) -> Vector3:
 	return Vector3(x, G.ground_y(x, z), z)
 
@@ -175,9 +192,13 @@ func kept_out(x: float, z: float, pad: float) -> bool:
 
 
 func near_tree(x: float, z: float, pad: float) -> bool:
-	for t: Vector3 in trees:
-		if Vector2(x - t.x, z - t.y).length() < t.z + pad:
-			return true
+	var cx := floori(x / 16.0)
+	var cz := floori(z / 16.0)
+	for i in range(cx - 1, cx + 2):
+		for j in range(cz - 1, cz + 2):
+			for t: Vector3 in _tree_hash.get(Vector2i(i, j), []):
+				if Vector2(x - t.x, z - t.y).length() < t.z + pad:
+					return true
 	return false
 
 
@@ -206,19 +227,89 @@ static func _cool(g: PlantBuild.Geo) -> void:
 		g.col[i] = cool
 
 
+## A tree shape the scattered trees share (2026-11-29: at Tabora's size the swamp has ~2000 trees; building each its own mesh took seconds, so the scattered ones are a handful of
+## shapes turned and scaled, drawn as MultiMeshes. The landmarks above are still one of a kind).
+class Proto:
+	var bark: Mesh
+	var parts: Array = []                   # [Mesh, material key] for the hanging moss, the seed vines, the seeds
+	var clumps: Array[Transform3D] = []
+	var hulls: Array[PackedVector3Array] = []
+	var foot_r := 1.0
+	var h := 25.0
+	var lite := false
+	var glows: Array = []                   # [local point, colour, weight]
+	var xfs: Dictionary = {}                # tree chunk -> [Transform3D]
+
+const TREE_CHUNK := 120.0                   # the scattered trees' MultiMeshes are cut this coarse (draw calls: 8 shapes x 4 parts per chunk)
+const AREA_K := (2.0 * SwGround.PLAY_X) * (SwGround.PLAY_ZN - SwGround.PLAY_ZS) / (172.0 * 248.0)      # the play area against the old swamp's: what the scatter counts scale by
+var thin: Array = []                        # [x, z, radius, density]: where the woods open up (the level's regions set it before build())
+var _tree_hash: Dictionary = {}             # 16 m cell -> [Vector3] (near_tree)
+
+
+func _add_tree(t: Vector3) -> void:
+	trees.append(t)
+	var q := Vector2i(floori(t.x / 16.0), floori(t.y / 16.0))
+	if not _tree_hash.has(q):
+		_tree_hash[q] = []
+	(_tree_hash[q] as Array).append(t)
+
+
+## how thick the woods are here (1: the old swamp's; the thin list opens it up)
+func density(x: float, z: float) -> float:
+	var d := 1.0
+	for t: Array in thin:
+		var k := 1.0 - smoothstep(float(t[2]) * 0.7, float(t[2]), Vector2(x - float(t[0]), z - float(t[1])).length())
+		d = minf(d, lerpf(1.0, float(t[3]), k))
+	return d
+
+
+func _proto(h: float, r0: float, lite: bool) -> Proto:
+	var P := Proto.new()
+	P.h = h
+	P.lite = lite
+	var boughs: Array = []
+	for k in rng.randi_range(2, 3):
+		boughs.append({"yaw": rng.randf() * TAU, "len": rng.randf_range(6.0, 10.0), "y": h * rng.randf_range(0.6, 0.85), "rise": rng.randf_range(0.08, 0.2)})
+	var flat := func(_x: float, _z: float) -> float: return 0.0
+	var T := JungleFlora.tree(Vector3.ZERO, h, r0, rng, {"fins": 0 if lite else rng.randi_range(3, 5), "boughs": boughs, "crown": 2, "seg": 12 if lite else 18, "rings": 9 if lite else 14}, flat)
+	_cool(T.bark)
+	P.bark = T.bark.mesh(m["bark"])
+	P.foot_r = T.foot_r
+	P.hulls = T.hulls
+	for c: Transform3D in T.clumps:
+		P.clumps.append(Transform3D(c.basis.scaled(Vector3(1.25, 0.75, 1.25)), c.origin))
+	if not lite:
+		var moss := PlantBuild.Geo.new()
+		var vine := PlantBuild.Geo.new()
+		var seeds := PlantBuild.Geo.new()
+		for a: Vector3 in T.hangs:
+			_hang(a, 0.0, moss, vine, seeds, P.glows)
+		for q: Array in [[moss, "moss"], [vine, "crown"], [seeds, "seed"]]:
+			if not (q[0] as PlantBuild.Geo).pos.is_empty():
+				P.parts.append([(q[0] as PlantBuild.Geo).mesh(m[q[1]]), q[1]])
+	return P
+
+
 func _trees() -> void:
-	var specs: Array = []      # [foot, h, r0, fins, crown, boughs, lite]
+	var specs: Array = []      # the landmarks: [foot, h, r0, fins, crown, boughs]
 	for d: Array in LANDMARKS:
 		var lr := float(d[3]) * 0.62      # (the list's radii read as jungle giants: a cypress is slimmer)
-		specs.append([foot(d[0], d[1]), float(d[2]), lr, mini(int(d[4]), 5), 2, 3, false])
-		trees.append(Vector3(d[0], d[1], lr * 2.6))
+		specs.append([foot(d[0], d[1]), float(d[2]), lr, mini(int(d[4]), 5), 2, 3])
+		_add_tree(Vector3(d[0], d[1], lr * 2.6))
+	var protos: Array[Proto] = []
+	for k in 6:
+		protos.append(_proto(rng.randf_range(21.0, 29.0), rng.randf_range(0.85, 1.15), false))
+	for k in 2:
+		protos.append(_proto(rng.randf_range(22.0, 31.0), rng.randf_range(0.85, 1.1), true))
+	var knees: Array[Transform3D] = []
+	var clumps: Array[Transform3D] = []
 	# scattered: a jittered grid inside, denser in the band along the edge
 	for pass_ in 2:
 		var cell := 12.0 if pass_ == 0 else 7.5
-		var z := -120.0
+		var z := SwGround.PLAY_ZS - 22.0
 		while z < SwGround.PLAY_ZN + 26.0:
-			var x := -112.0
-			while x < 112.0:
+			var x := -SwGround.PLAY_X - 26.0
+			while x < SwGround.PLAY_X + 26.0:
 				var px := x + rng.randf_range(-0.4, 0.4) * cell
 				var pz := z + rng.randf_range(-0.4, 0.4) * cell
 				x += cell
@@ -228,20 +319,48 @@ func _trees() -> void:
 					continue
 				if out > 0.97 or rng.randf() < (0.35 if pass_ == 0 else 0.15):
 					continue
+				if not edge and rng.randf() > density(px, pz):
+					continue
 				var y := G.ground_y(px, pz)
 				if y < -1.6 and out < 0.3:
 					continue
 				if kept_out(px, pz, 2.0) or G.trodden(px, pz) > 0.08 or near_tree(px, pz, 4.5):
 					continue
-				var r0 := rng.randf_range(0.8, 1.2)
-				var h := rng.randf_range(20.0, 30.0) * (1.1 if edge else 1.0)
-				specs.append([Vector3(px, y, pz), h, r0, rng.randi_range(3, 5) if not edge else 3, 2, rng.randi_range(2, 3), edge and out > 0.3])
-				trees.append(Vector3(px, pz, r0 * 2.4))
+				var lite := edge and out > 0.3
+				var P: Proto = protos[6 + rng.randi() % 2] if lite else protos[rng.randi() % 6]
+				var s := rng.randf_range(0.85, 1.15) * (1.08 if edge else 1.0)
+				var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(px, y, pz))
+				_add_tree(Vector3(px, pz, P.foot_r * s * 2.2))
+				var q := Vector2i(floori(px / TREE_CHUNK), floori(pz / TREE_CHUNK))
+				if not P.xfs.has(q):
+					P.xfs[q] = []
+				(P.xfs[q] as Array).append(xf)
+				for c: Transform3D in P.clumps:
+					clumps.append(xf * c)
+				for g: Array in P.glows:
+					if rng.randf() < 0.25:
+						glows.append([xf * (g[0] as Vector3), g[1], g[2]])
+				if out < 0.5:
+					lv.world.add({"kind": "disc", "cx": px, "cz": pz, "r": P.foot_r * s, "bottom": y - 2.0, "top": y + P.h * s, "tag": "wall"})
+					if not P.hulls.is_empty():
+						var hs: Array[PackedVector3Array] = []
+						for hl: PackedVector3Array in P.hulls:
+							hs.append(xf * hl)
+						lv.world.add_convex(hs, "wall")
+				if y < 0.12 and not lite:
+					_knees_round(knees, px, pz, s)
 			z += cell
+	for P: Proto in protos:
+		for q: Vector2i in P.xfs:
+			var xs: Array[Transform3D] = []
+			xs.assign(P.xfs[q])
+			_instances_one(P.bark, xs, by_region(xs, _white(xs.size()), "bark"), true).name = "Bark"      # (2026-11-30: pale bark at the Giant and on the Flats, sw_looks.gd)
+			for part: Array in P.parts:
+				var ht := by_region(xs, _white(xs.size()), "moss_hang") if part[1] == "moss" else PackedColorArray()
+				_instances_one(part[0], xs, ht, false, 220.0).name = "Hangs"
+	# the landmarks: each its own
 	var barks: Dictionary = {}      # chunk -> Geo (so the trees off screen, and out of the shadow's reach, are culled in pieces)
-	var clumps: Array[Transform3D] = []
 	var hangs := PackedVector3Array()
-	var knees: Array[Transform3D] = []
 	for s: Array in specs:
 		var ft: Vector3 = s[0]
 		var h: float = s[1]
@@ -249,8 +368,7 @@ func _trees() -> void:
 		var boughs: Array = []
 		for k in int(s[5]):
 			boughs.append({"yaw": rng.randf() * TAU, "len": rng.randf_range(6.0, 10.0), "y": h * rng.randf_range(0.6, 0.85), "rise": rng.randf_range(0.08, 0.2)})
-		var lite: bool = s[6]
-		var T := JungleFlora.tree(ft, h, r0, rng, {"fins": 0 if lite else int(s[3]), "boughs": boughs, "crown": int(s[4]), "seg": 12 if lite else 18, "rings": 9 if lite else 14}, G.ground_y)
+		var T := JungleFlora.tree(ft, h, r0, rng, {"fins": int(s[3]), "boughs": boughs, "crown": int(s[4]), "seg": 18, "rings": 14}, G.ground_y)
 		_cool(T.bark)
 		var q := chunk_of(ft)
 		if not barks.has(q):
@@ -258,36 +376,37 @@ func _trees() -> void:
 		(barks[q] as PlantBuild.Geo).merge(T.bark)
 		for c: Transform3D in T.clumps:
 			clumps.append(Transform3D(c.basis.scaled(Vector3(1.25, 0.75, 1.25)), c.origin))
-		if not lite:
-			hangs.append_array(T.hangs)
-		var inside := SwGround.outside(ft.x, ft.z) < 0.5
-		if inside:
-			lv.world.add({"kind": "disc", "cx": ft.x, "cz": ft.z, "r": T.foot_r, "bottom": ft.y - 2.0, "top": ft.y + h, "tag": "wall"})
-			if not T.hulls.is_empty():
-				lv.world.add_convex(T.hulls, "wall")
-		# cypress knees round the trees that stand in water
-		if ft.y < 0.12 and not lite:
-			for k in rng.randi_range(4, 9):
-				var a := rng.randf() * TAU
-				var r := r0 * 1.6 + rng.randf_range(0.6, 4.5)
-				var kp := foot(ft.x + sin(a) * r, ft.z + cos(a) * r)
-				if G.trodden(kp.x, kp.z) > 0.1 or kept_out(kp.x, kp.z, 0.0):
-					continue
-				var s2 := rng.randf_range(0.6, 1.5)
-				knees.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s2, s2 * rng.randf_range(0.8, 1.4), s2)), kp))
+		hangs.append_array(T.hangs)
+		lv.world.add({"kind": "disc", "cx": ft.x, "cz": ft.z, "r": T.foot_r, "bottom": ft.y - 2.0, "top": ft.y + h, "tag": "wall"})
+		if not T.hulls.is_empty():
+			lv.world.add_convex(T.hulls, "wall")
+		if ft.y < 0.12:
+			_knees_round(knees, ft.x, ft.z, r0)
 	for q: Vector2i in barks:
 		mesh_node(barks[q], m["bark"]).name = "Bark"
 	var cg := _crown_clump()
-	instances(cg.mesh(m["crown"]), clumps, tints(clumps.size(), 0.18), false, 0.0, "Crowns")      # (no shadows: under a low moon the crowns' shadows cost 1.7 ms at 1080p; the trunks still cast)
+	instances(cg.mesh(m["crown"]), clumps, by_region(clumps, tints(clumps.size(), 0.18), "crown"), false, 0.0, "Crowns")      # (no shadows: under a low moon the crowns' shadows cost 1.7 ms at 1080p; the trunks still cast)
 	_knees(knees)
 	_hangs(hangs)
+
+
+## cypress knees round a tree that stands in water
+func _knees_round(knees: Array[Transform3D], x: float, z: float, r0: float) -> void:
+	for k in rng.randi_range(4, 9):
+		var a := rng.randf() * TAU
+		var r := r0 * 1.6 + rng.randf_range(0.6, 4.5)
+		var kp := foot(x + sin(a) * r, z + cos(a) * r)
+		if G.trodden(kp.x, kp.z) > 0.1 or kept_out(kp.x, kp.z, 0.0):
+			continue
+		var s2 := rng.randf_range(0.6, 1.5)
+		knees.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s2, s2 * rng.randf_range(0.8, 1.4), s2)), kp))
 
 
 func _knees(xfs: Array[Transform3D]) -> void:
 	var g := PlantBuild.Geo.new()
 	var path := PlantBuild.curve(PackedVector3Array([Vector3(0.0, -0.6, 0.0), Vector3(0.05, 0.3, 0.02), Vector3(0.12, 0.8, 0.05), Vector3(0.1, 1.05, 0.08)]), 4)
 	g.merge(PlantBuild.tube(path, 0.32, 0.06, 9, 0x2e2a2c, 0x4a4446, 0.3, 3.0))
-	var mi := instances(g.mesh(m["knee"]), xfs, tints(xfs.size(), 0.15), true, 120.0)
+	var mi := instances(g.mesh(m["knee"]), xfs, by_region(xfs, tints(xfs.size(), 0.15), "knee"), true, 120.0)
 	mi.name = "Knees"
 
 
@@ -297,20 +416,24 @@ func _hangs(anchors: PackedVector3Array) -> void:
 	var vine := PlantBuild.Geo.new()
 	var seeds := PlantBuild.Geo.new()
 	for p: Vector3 in anchors:
-		var floor_y := G.ground_y(p.x, p.z)
-		var room := p.y - maxf(floor_y, SwGround.WATER_Y) - 2.6
-		if room < 2.0:
-			continue
-		if rng.randf() < 0.2:
-			var glow := GLOWS[rng.randi() % GLOWS.size()] as int
-			JungleFlora.vine(p, rng.randf_range(minf(3.0, room), minf(room, 9.0)), rng, vine, seeds, glow)
-			if rng.randf() < 0.25:
-				glows.append([p - Vector3.UP * 4.0, PlantBuild.lin(glow), 0.4])
-		else:
-			_beard(moss, p, rng.randf_range(minf(2.0, room), minf(room, 7.5)))
+		_hang(p, G.ground_y(p.x, p.z), moss, vine, seeds, glows)
 	mesh_node(moss, m["moss"], false).name = "Moss"
 	mesh_node(vine, m["crown"], false).name = "SeedVines"
 	mesh_node(seeds, m["seed"], false).name = "Seeds"
+
+
+## one anchor's hanging: a moss beard, or (one in five) a vine of glowing seeds
+func _hang(p: Vector3, floor_y: float, moss: PlantBuild.Geo, vine: PlantBuild.Geo, seeds: PlantBuild.Geo, glow_list: Array) -> void:
+	var room := p.y - maxf(floor_y, SwGround.WATER_Y) - 2.6
+	if room < 2.0:
+		return
+	if rng.randf() < 0.2:
+		var glow := GLOWS[rng.randi() % GLOWS.size()] as int
+		JungleFlora.vine(p, rng.randf_range(minf(3.0, room), minf(room, 9.0)), rng, vine, seeds, glow)
+		if rng.randf() < 0.25:
+			glow_list.append([p - Vector3.UP * 4.0, PlantBuild.lin(glow), 0.4])
+	else:
+		_beard(moss, p, rng.randf_range(minf(2.0, room), minf(room, 7.5)))
 
 
 ## a beard of hanging moss: three crossed ribbons, ragged and tapering, weighted to sway more toward the end
@@ -397,9 +520,9 @@ func _lilies() -> void:
 	var pads: Array[Transform3D] = []
 	var flowers: Array = [[], [], []]       # by colour
 	var cols := [VIOLET, CYAN, MINT]
-	for i in 260:
+	for i in int(260 * AREA_K):
 		# clusters: a centre on calm water, then pads round it
-		var cx := rng.randf_range(-88.0, 88.0)
+		var cx := rng.randf_range(-SwGround.PLAY_X, SwGround.PLAY_X)
 		var cz := rng.randf_range(SwGround.PLAY_ZS + 2.0, SwGround.PLAY_ZN - 2.0)
 		var y := G.ground_y(cx, cz)
 		if y > -0.15 or SwGround.outside(cx, cz) > 0.2 or G.trodden(cx, cz) > 0.05 or kept_out(cx, cz, 0.0):
@@ -417,7 +540,7 @@ func _lilies() -> void:
 				(flowers[ci] as Array).append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.3)), Vector3(px + 0.15, SwGround.WATER_Y + 0.03, pz)))
 				if rng.randf() < 0.18:
 					glows.append([Vector3(px, 0.6, pz), PlantBuild.lin(cols[ci]), 0.5])
-	instances(_pad(0.6).mesh(m["pad"]), pads, tints(pads.size(), 0.2), false, 140.0).name = "LilyPads"
+	instances(_pad(0.6).mesh(m["pad"]), pads, by_region(pads, tints(pads.size(), 0.2), "pad"), false, 140.0).name = "LilyPads"
 	for ci in 3:
 		var xs: Array[Transform3D] = []
 		xs.assign(flowers[ci])
@@ -439,16 +562,16 @@ func _reeds() -> void:
 		g.merge(PlantBuild.tube(PackedVector3Array([top - Vector3.UP * 0.32, top - Vector3.UP * 0.02]), 0.055, 0.05, 7, 0x3a2620, 0x4a3226, 0.05, i * 3.0))
 	var xfs: Array[Transform3D] = []
 	var tries := 0
-	while xfs.size() < 1250 and tries < 12500:      # (900 until the north was added, 2026-11-28)
+	while xfs.size() < int(1250 * AREA_K) and tries < int(12500 * AREA_K):      # (900 until the north was added, 2026-11-28; by area since the swamp grew, 2026-11-29)
 		tries += 1
-		var x := rng.randf_range(-90.0, 90.0)
+		var x := rng.randf_range(-SwGround.PLAY_X - 4.0, SwGround.PLAY_X + 4.0)
 		var z := rng.randf_range(SwGround.PLAY_ZS, SwGround.PLAY_ZN)
 		var y := G.ground_y(x, z)
 		if y < -0.32 or y > 0.12 or SwGround.outside(x, z) > 0.3 or G.trodden(x, z) > 0.1 or kept_out(x, z, -2.0) or near_tree(x, z, -1.0):
 			continue
 		var s := rng.randf_range(0.7, 1.3)
 		xfs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.2), s)), Vector3(x, y, z)))
-	instances(g.mesh(m["reed"]), xfs, tints(xfs.size(), 0.2), false, 110.0).name = "Reeds"
+	instances(g.mesh(m["reed"]), xfs, by_region(xfs, tints(xfs.size(), 0.2), "reed"), false, 110.0).name = "Reeds"
 
 
 ## glowing mushrooms: clusters at the trees' feet on dry ground, and wherever the level asks for more (`patch`)

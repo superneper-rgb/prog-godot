@@ -328,13 +328,12 @@ func _say(L: Dictionary) -> void:
 	_E(t + text.length() / float(L["rate"]) + float(L["hold"]), func() -> void:
 		if _line != null and _line["text"] == text:
 			_end_line())
-	Game.ui.dialog.show_box(true)
-	Game.ui.dialog.set_content("", "", "")
+	Game.ui.dialog.subtitle(text)      # plain, the whole line at once: every cutscene's subtitles (user, 2026-12-02)
 
 
 func _end_line() -> void:
 	_line = null
-	Game.ui.dialog.show_box(false)
+	Game.ui.dialog.subtitle("")
 
 
 func _tick_line() -> void:
@@ -351,9 +350,6 @@ func _tick_line() -> void:
 			var robot: bool = V.get("robot", false)
 			PhoneVoice.own_syllable(V["pitch"], 0.8 if robot else (0.92 if who == "PROG" else 1.08), 0.3 if robot else 0.55, 0.1, 0.22, 1.04, 0.76, 0.8, ch, i, PhoneVoice.last_syllable(text, i), robot)
 	_line["voiced"] = n
-	if n != int(_line["shown"]):
-		_line["shown"] = n
-		Game.ui.dialog.set_content(who, text.substr(0, n), "")
 
 
 # ---- textures ----
@@ -564,7 +560,7 @@ func _build_set() -> Dictionary:
 	return {"g": g, "lamps": lamps, "beacons": beacons}
 
 
-# ---- the FOINT robots (the game's own Robot / RobotView; this file only places and poses them) ----
+# ---- the FOINT robots (the game's own Robot / FointUnitView; this file only places and poses them) ----
 func _build_robots() -> void:
 	const A0 := -1.82
 	const A1 := 1.82
@@ -584,7 +580,7 @@ func _build_robots() -> void:
 			var R := Robot.new(Game.world, _next_id, sx, sz, FY)
 			_next_id += 1
 			R.yaw = atan2(-sx, -sz)
-			var v := RobotView.new(R)
+			var v := FointUnitView.new(R)
 			Game.enemy_views.npc_views.append(v)
 			R.max = 40.0
 			R.hp = 40.0
@@ -609,7 +605,7 @@ func _update_robots(dt: float) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	for b: Dictionary in bots:
 		var R: Robot = b["R"]
-		var v: RobotView = b["v"]
+		var v: FointUnitView = b["v"]
 		R.flash = maxf(0.0, R.flash - dt * 6.0)
 		if R.dead:
 			R.dead_t += dt
@@ -1636,7 +1632,7 @@ func _barrage(dt: float) -> void:
 	while _acc >= 1.0:
 		_acc -= 1.0
 		var b: Dictionary = alive[randi() % alive.size()]
-		var a: Vector3 = (b["v"] as RobotView).muzzle_world()
+		var a: Vector3 = (b["v"] as FointUnitView).muzzle_world()
 		var q := Vector3(rr(-1.0, 1.0), rr(-0.4, 1.0), rr(-1.0, 1.0)).normalized() * 1.45 + Vector3(tp.x, FY + 0.95, tp.z)
 		Game.fx.tracer(a, q, 0.04, 0.09, 0xff6a3a)
 		if randf() < 0.7:
@@ -1922,7 +1918,7 @@ func _finish(_ok: bool) -> void:
 	Game.fx.shake = 0.0
 	for b: Dictionary in bots:
 		Game.enemy_views.npc_views.erase(b["v"])
-		(b["v"] as RobotView).dispose()
+		(b["v"] as FointUnitView).dispose()
 	if H != null:
 		(H["prog"]["an"] as Animator).pose_hook = Callable()
 		(H["tommy"]["an"] as Animator).pose_hook = Callable()

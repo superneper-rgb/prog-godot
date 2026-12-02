@@ -1,25 +1,31 @@
 class_name DialogBox
 extends Control
-## The box NPC talk and cutscene subtitles share (JS #dlg + .dlgbar): the foint-tech panel (assets/ui/dialog-frame.webp) with a green CRT screen, the name on the top-left plate, the typed text, the hint; and the letterbox bars. Restyle it here only; never make another subtitle box.
+## The box NPC talk and cutscene subtitles share (JS #dlg + .dlgbar): a panel with the speaker's name, the typed text and the hint, and the letterbox bars. This is the one box: it holds the parts and how they come and go.
+## How they look is a DialogSkin (ui/dialog_skin.gd): PROG's standard foint-tech panel with its green CRT screen, or the own look of the level in play (its `dialogue_skin`). Restyle it in a skin only; never make another subtitle box.
+## A cutscene's lines do not use the box at all (user, 2026-12-02: it covered the bottom third of every shot): subtitle() shows the whole line as plain words with nothing behind them, no frame and no speaker's name. The box is for talking to somebody.
 
-const FRAME := preload("res://assets/ui/dialog-frame.webp")
-const PH := Color("7dff9c")
-const ASPECT := 1972.0 / 383.0
-
-var _bar_t: ColorRect
-var _bar_b: ColorRect
-var _panel: Control
-var _screen: ColorRect
-var _name: Label
-var _text: Label
-var _hint_row: HBoxContainer
-var _hint: Label
-var _key: Hud.VdKey
+var skin: DialogSkin = null
+# the parts a skin dresses and places (made bare by _build, and made again whenever the skin changes, so nothing of the last look is left on them)
+var bar_t: ColorRect
+var bar_b: ColorRect
+var panel: Control
+var screen: ColorRect           # behind the frame: the glass of a frame with a window in it
+var frame: TextureRect          # the panel's picture, over the whole panel
+var name_lab: Label
+var text_lab: Label
+var hint_row: HBoxContainer
+var hint_lab: Label
+var key: Hud.VdKey
+var sub_lab: Label              # a cutscene's subtitle: plain words low on the screen (subtitle())
+var _sub_on := false
+var _sub_k := 0.0
+var _sub_text := ""
 var _bars_on := false
 var _box_on := false
 var _bar_k := 0.0
 var _box_k := 0.0
 var _cine := false
+var _said: Array[String] = []      # what was last put in the box: who, text, hint (empty until something has been)
 var _terminal: SigilTerminal = null      # the Sigil's talk is shown on the SchleedTech terminal, close up, in place of the box
 var _term_on := false
 
@@ -31,85 +37,100 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_bar_t = _bar()
-	_bar_b = _bar()
-	_panel = Control.new()
-	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_panel)
-	# #dlg::before, ::after: the screen's green glow and scan lines
-	_screen = ColorRect.new()
-	_screen.color = Color(0.02, 0.1, 0.05, 0.62)
-	_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(_screen)
-	var tex := TextureRect.new()
-	tex.texture = FRAME
-	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tex.stretch_mode = TextureRect.STRETCH_SCALE
-	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tex.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_panel.add_child(tex)
-	_name = CrtTheme.label("", &"raj600", 11, PH, 1)
-	_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_name.clip_text = true
-	_panel.add_child(_name)
-	_text = CrtTheme.label("", &"raj600", 16, PH, 1)
-	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text.clip_text = true
-	_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	_panel.add_child(_text)
-	_hint_row = HBoxContainer.new()
-	_hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint_row.alignment = BoxContainer.ALIGNMENT_END
-	_hint_row.add_theme_constant_override(&"separation", 6)
-	_panel.add_child(_hint_row)
-	_key = Hud.VdKey.new()
-	_hint_row.add_child(_key)
-	_hint = CrtTheme.label("", &"raj600", 12, Color(125.0 / 255.0, 1.0, 156.0 / 255.0, 0.65), 2)
-	_hint_row.add_child(_hint)
-	_panel.visible = false
-	_layout()
+	_reskin()
 	resized.connect(_layout)
 	set_process(false)
 
 
+## The level in play may have its own look (DialogSkin.active): it is taken up when the bars or the box next come up, and the standard one the same way once that level has left
+func _reskin() -> void:
+	var s := DialogSkin.active()
+	if s == skin:
+		return
+	skin = s
+	_build()
+	skin.dress(self)
+	skin.dress_plain(self)
+	if not _said.is_empty():
+		skin.content(self, _said[0], _said[1], _said[2])
+	_layout()
+
+
+## The parts, bare: the two bars, then the panel with its glass, its picture, the name, the text and the hint row (a key and a word)
+func _build() -> void:
+	for old: Control in [bar_t, bar_b, panel, sub_lab]:
+		if old != null:
+			remove_child(old)
+			old.queue_free()
+	bar_t = _bar()
+	bar_b = _bar()
+	panel = Control.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
+	move_child(bar_t, 0)      # (under the Sigil's terminal, which comes later)
+	move_child(bar_b, 1)
+	move_child(panel, 2)
+	screen = ColorRect.new()
+	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(screen)
+	frame = TextureRect.new()
+	frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	frame.stretch_mode = TextureRect.STRETCH_SCALE
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.add_child(frame)
+	name_lab = _label()
+	panel.add_child(name_lab)
+	text_lab = _label()
+	panel.add_child(text_lab)
+	hint_row = HBoxContainer.new()
+	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(hint_row)
+	key = Hud.VdKey.new()
+	key.skin = skin
+	hint_row.add_child(key)
+	hint_lab = _label()
+	hint_row.add_child(hint_lab)
+	panel.visible = _box_on or _box_k > 0.0
+	panel.modulate.a = _box_k
+	sub_lab = _label()
+	add_child(sub_lab)
+	move_child(sub_lab, 3)
+	sub_lab.text = _sub_text
+	sub_lab.visible = _sub_on or _sub_k > 0.0
+	sub_lab.modulate.a = _sub_k
+
+
 func _bar() -> ColorRect:
 	var b := ColorRect.new()
-	b.color = Color.BLACK
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(b)
 	return b
 
 
-## CSS sizes are in percent of the panel: width min(900 px, viewport - 24), bottom 9vh + 16 px.
+func _label() -> Label:
+	var l := Label.new()
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
 func _layout() -> void:
-	if _panel == null:
+	if panel == null:
 		return
 	var vp := size
-	var w := minf(900.0, vp.x - 24.0)
-	var h := w / ASPECT
-	_panel.size = Vector2(w, h)
-	_panel.position = Vector2((vp.x - w) * 0.5, vp.y - vp.y * 0.09 - 16.0 - h + (1.0 - _box_k) * 12.0)
-	_screen.position = Vector2(w * 0.077, h * 0.167)
-	_screen.size = Vector2(w * (1.0 - 0.077 - 0.072), h * (1.0 - 0.167 - 0.154))
-	_name.position = Vector2(w * 0.088, h * 0.05)
-	_name.size = Vector2(w * 0.104, h * 0.094)
-	_text.position = Vector2(w * 0.102, h * 0.19)
-	_text.size = Vector2(w * (1.0 - 0.102 - 0.096), h * (1.0 - 0.19 - 0.22))
-	_hint_row.position = Vector2(w * 0.5, h * (1.0 - 0.165) - 18.0)
-	_hint_row.size = Vector2(w * (1.0 - 0.5 - 0.096), 18.0)
-	_name.add_theme_font_size_override(&"font_size", maxi(8, int(w * 0.0105 * 1.25)))
-	_text.add_theme_font_size_override(&"font_size", maxi(11, int(w * 0.013 * 1.5)))
-	_hint.add_theme_font_size_override(&"font_size", maxi(9, int(w * 0.0115 * 1.25)))
+	skin.layout(self, vp, _box_k)
 	var bh := vp.y * (0.125 if _cine else 0.09) * _bar_k
-	_bar_t.position = Vector2.ZERO
-	_bar_t.size = Vector2(vp.x, bh)
-	_bar_b.position = Vector2(0.0, vp.y - bh)
-	_bar_b.size = Vector2(vp.x, bh)
+	skin.layout_plain(self, vp, bh)
+	bar_t.position = Vector2.ZERO
+	bar_t.size = Vector2(vp.x, bh)
+	bar_b.position = Vector2(0.0, vp.y - bh)
+	bar_b.size = Vector2(vp.x, bh)
 
 
 ## body.dlg: the letterbox slides in. cine: the deeper bars of a cutscene.
 func set_bars(on: bool, cine: bool = false) -> void:
+	if on:
+		_reskin()
 	_bars_on = on
 	_cine = cine
 	set_process(true)
@@ -131,9 +152,11 @@ func set_terminal(on: bool) -> void:
 func show_box(on: bool) -> void:
 	if _term_on and on:
 		return
+	if on:
+		_reskin()
 	_box_on = on
 	if on:
-		_panel.visible = true
+		panel.visible = true
 	set_process(true)
 
 
@@ -141,21 +164,32 @@ func set_content(who: String, text: String, hint: String) -> void:
 	if _term_on:
 		_terminal.set_content(who, text, hint)
 		return
-	_name.text = who
-	_text.text = text
-	_hint.text = hint
-	_hint_row.visible = hint != ""
-	if hint != "":
-		_key.set_key("X", Inp.using_pad)
+	_said = [who, text, hint]
+	skin.content(self, who, text, hint)
+
+
+## A cutscene's subtitle: the whole line at once, plain words low on the screen ("" takes it away). Every cutscene's lines go here, never into the box.
+func subtitle(text: String) -> void:
+	if text != "":
+		_reskin()
+		_sub_text = text
+		sub_lab.text = text
+		sub_lab.visible = true
+	_sub_on = text != ""
+	set_process(true)
 
 
 func _process(dt: float) -> void:
 	# CSS: bars height .55s cubic-bezier(.2,.7,.2,1), the box opacity .25s and transform .3s
 	_bar_k = move_toward(_bar_k, 1.0 if _bars_on else 0.0, dt / 0.35)
 	_box_k = move_toward(_box_k, 1.0 if _box_on else 0.0, dt / 0.25)
-	_panel.modulate.a = _box_k
+	panel.modulate.a = _box_k
 	if _box_k <= 0.0 and not _box_on:
-		_panel.visible = false
+		panel.visible = false
+	_sub_k = move_toward(_sub_k, 1.0 if _sub_on else 0.0, dt / 0.1)
+	sub_lab.modulate.a = _sub_k
+	if _sub_k <= 0.0 and not _sub_on:
+		sub_lab.visible = false
 	_layout()
-	if is_equal_approx(_bar_k, 1.0 if _bars_on else 0.0) and is_equal_approx(_box_k, 1.0 if _box_on else 0.0):
+	if is_equal_approx(_bar_k, 1.0 if _bars_on else 0.0) and is_equal_approx(_box_k, 1.0 if _box_on else 0.0) and is_equal_approx(_sub_k, 1.0 if _sub_on else 0.0):
 		set_process(false)

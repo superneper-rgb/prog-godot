@@ -563,6 +563,9 @@ func update(dt: float, _now: float, fx: Variant) -> void:
 		wilt = AnimKit.smooth((d_t - 0.2) / 1.0)
 		if d_t > SINK_AT:
 			top = Transform3D(Basis.IDENTITY, Vector3(0.0, -(d_t - SINK_AT) * 0.28, 0.0)) * top
+	elif W.rise > 0.0:      # coming up out of the water (Snapstilt.RISE): the whole plant lifted from under the surface, rocking as it frees its stilts
+		var sink := W.rise_sink()
+		top = Transform3D(Basis(Vector3(cos(W.yaw), 0.0, -sin(W.yaw)), 0.25 * sink / Snapstilt.RISE_DEPTH * sin(t * 9.0)), Vector3(0.0, -sink, 0.0)) * top
 		if not thumped and d_t > 0.72:
 			thumped = true
 			var hit_at := fall_pivot + fall_dir * 1.3

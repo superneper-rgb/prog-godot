@@ -198,13 +198,12 @@ func _say(who: String, text: String, hold: float = 1.3) -> void:
 	_E(t + text.length() / float(VOICES[who]["rate"]) + hold, func() -> void:
 		if _line != null and _line["text"] == text:
 			_end_line())
-	Game.ui.dialog.show_box(true)
-	Game.ui.dialog.set_content("", "", "")
+	Game.ui.dialog.subtitle(text)      # plain, the whole line at once: every cutscene's subtitles (user, 2026-12-02)
 
 
 func _end_line() -> void:
 	_line = null
-	Game.ui.dialog.show_box(false)
+	Game.ui.dialog.subtitle("")
 
 
 func _tick_line() -> void:
@@ -219,9 +218,6 @@ func _tick_line() -> void:
 		if "aeiou".contains(ch) and not "aeiou".contains(prev):
 			PhoneVoice.own_syllable(V["pitch"], 0.92 if _line["who"] == "PROG" else 1.08, 0.55, 0.1, 0.22, 1.04, 0.76, 0.8, ch, i, PhoneVoice.last_syllable(text, i))
 	_line["voiced"] = n
-	if n != int(_line["shown"]):
-		_line["shown"] = n
-		Game.ui.dialog.set_content(_line["who"], text.substr(0, n), "")
 
 
 # ---- small visual pieces ----

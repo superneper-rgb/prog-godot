@@ -76,6 +76,7 @@ class Ledge:
 	var z0 := 0.0
 	var y0 := 0.0
 	var fwd := -1.0  # how far along f the pull-up carries him (-1: radius + 0.15, a lip right at the wall)
+	var ref := -INF  # the top's height under his hands when last looked at (_ledge_follow: a lip that moves carries him); -INF: not followed (a ladder's head)
 	var rev := false  # played backwards: over the edge from the top and down onto `then` (a ladder)
 	var then: World.Ladder = null
 
@@ -117,7 +118,14 @@ var pole_cd := 0.0
 var jet_on := false
 var jetting := false
 var jet_fuel := 0.0
-var flip := -1.0              # -1 idle, else 0..1 progress of an aerial flip
+var gliding := false          # the cap glide (Config.glide_speed > 0: THE DOZING HILLS)
+var glide_yaw := 0.0          # the way the glide is carrying him: the stick turns this slowly, the body follows and banks
+var glide_v := 0.0            # its speed along the ground now: what he took off with, easing to Config.glide_speed
+var glide_w := 0.0            # how fast the heading is turning (rad/s, + = to his left): the animator's bank
+var glide_t := 0.0            # since the propeller caught him (the sag at the start)
+var hovered := false          # this airtime's one hover is spent
+var hover_t := 0.0            # since the hover's lift began (the animator's flutter)
+var flip := -1.0             # -1 idle, else 0..1 progress of an aerial flip
 var flip_type := &"front"     # front (double jump) | back | side_l | side_r (strafe jumps)
 var flip_len := 0.62
 var mode := &"normal"         # normal | hang | pull | pole | swim | ladder
@@ -128,6 +136,16 @@ var swim_bob := 0.0
 var swim_ph := 0.0
 var swim_ring := 0.0
 var splash_k := 0.0
+var under := false            # swimming under the water (2026-11-29: _under_step)
+var under_t := 0.0
+var air := 1.0                # breath left, 1 = full (Config.breath seconds of it)
+var drown_t := 0.0
+var drown_hit := 0.0          # drowning damage waiting for Game to deal it (Combat owns hurting him)
+var gasp := 0.0               # how hard he gasped breaking the surface (0..1: how short of air he was)
+var swim_pitch := 0.0         # the body's pitch along its swim, + nose down (the animator lies him along it)
+var kick_t := 9.0             # since the last kick under water
+var wade := 0.0               # depth of the water he stands in (0: dry or not walking)
+var cam_pitch := 0.0          # the camera's pitch, + looking down (Game sets it before update: under water he swims where it looks)
 var ladder: World.Ladder = null
 var lad_ph := 0.0             # rung cycle: one cycle = two rungs (left hand, right hand); runs backwards going down
 var lad_v := 0.0              # climbing speed, + up
@@ -273,6 +291,11 @@ func reset() -> void:
 	jet_on = false
 	jetting = false
 	jet_fuel = 0.0
+	gliding = false
+	glide_v = 0.0
+	glide_w = 0.0
+	glide_t = 0.0
+	hovered = false
 	flip = -1.0
 	flip_type = &"front"
 	flip_len = Config.flip_dur
@@ -280,6 +303,9 @@ func reset() -> void:
 	mode_t = 0.0
 	ledge = null
 	swim_s = null
+	under = false
+	air = 1.0
+	drown_hit = 0.0
 	swim_bob = 0.0
 	swim_ph = 0.0
 	swim_ring = 0.0
@@ -375,6 +401,14 @@ func can_stand() -> bool:
 
 
 func step(dt: float, inp: Variant, cam_yaw: float) -> void:
+	if mode != &"swim":
+		under = false
+		air = minf(1.0, air + dt / Config.breath_back)
+	wade = 0.0      # how deep the water is round his legs, standing in it (2026-11-29: the drag below, and fx/underwater.gd's rings and splashes)
+	if mode == &"normal" and world.water != null:
+		var ws: Variant = world.water.call(&"at", x, z)
+		if ws != null and float(ws) > y:
+			wade = float(ws) - y
 	if crawl_contains.is_valid():      # JS levels/_kit/crawl.js P.step
 		crawl_active = crawl_contains.call(self) and grounded and not dead
 		if crawl_active:
@@ -411,6 +445,8 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		slamming = false
 		jet_on = false
 		jetting = false
+		gliding = false
+		glide_w = 0.0
 		wall_run = null
 		wall_slide = null
 		wall_lock = 0.0
@@ -451,7 +487,8 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	var dx := sy * m.y + (-cy) * m.x
 	var dz := cy * m.y + sy * m.x
 	var mag := m.mag
-	var spd := C.run_speed * (C.strafe_speed_mult if strafing else 1.0) * (C.crouch_speed_mult if crouching else 1.0) * (C.sprint_speed_mult if sprinting else 1.0) * (0.5 if punching else 1.0) * (slow_mul if slow_t > 0.0 else 1.0) * (C.ads_speed_mult if ads else 1.0)
+	var drag_k := 1.0 - C.wade_drag * smoothstep(0.15, 1.15, wade) if grounded else 1.0      # wading: the deeper, the slower (knee deep a little, chest deep a lot)
+	var spd := drag_k * C.run_speed * (C.strafe_speed_mult if strafing else 1.0) * (C.crouch_speed_mult if crouching else 1.0) * (C.sprint_speed_mult if sprinting else 1.0) * (0.5 if punching else 1.0) * (slow_mul if slow_t > 0.0 else 1.0) * (C.ads_speed_mult if ads else 1.0)
 	var tx := dx * spd
 	var tz := dz * spd
 	var t_mag := sqrt(tx * tx + tz * tz)
@@ -567,6 +604,37 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 			jet_on = false
 	else:
 		jetting = false
+	# ---- the cap glide (Config.glide_speed > 0): falling after the double jump with A held (or pressed again), the propeller holds him up; it lasts until he lands.
+	# A fresh press while gliding is the hover, once per airtime: a short lift at the end of a long glide. Crouch lets go.
+	# (2026-11-30, the user: "a good bit of weight to it similar to when you glide with clank in ratchet and clank". It catches him with the speed and the heading he had,
+	# instead of putting him on a set speed at once: glide_yaw, glide_v, the horizontal and vertical parts below.) ----
+	hover_t += dt
+	if C.glide_speed > 0.0 and not grounded and not slamming and not jetting and wall_run == null and wall_slide == null:
+		if gliding:
+			if b_jump.pressed and not hovered:
+				hovered = true
+				hover_t = 0.0
+				vy = maxf(vy, C.hover_vel)
+				events.append(&"hover")
+			elif b_crouch.pressed:
+				gliding = false
+				events.append(&"glide_end")
+		elif not air_jump and vy < 0.0 and (b_jump.held or b_jump.pressed) and last_jump != &"high" and not _near_ground():
+			gliding = true
+			jumping = false
+			var hv0 := sqrt(vx * vx + vz * vz)
+			glide_yaw = atan2(vx, vz) if hv0 > 0.5 else yaw
+			glide_v = clampf(hv0, C.glide_min, C.glide_speed * 1.25)
+			glide_w = 0.0
+			glide_t = 0.0
+			events.append(&"glide")
+	elif gliding:
+		gliding = false
+		events.append(&"glide_end")
+	if grounded:
+		hovered = false
+	if not gliding:
+		glide_w = 0.0
 	# variable height: let go of A early => cut the rise
 	if jumping and not b_jump.held and not long_j and vy > C.jump_cut_vel:
 		vy = C.jump_cut_vel
@@ -651,6 +719,24 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		rate = 30.0
 	if jetting:
 		rate *= C.jet_air
+	if gliding:
+		# The glide carries him on along its heading and never stops in the air. With weight (2026-11-30; it used to pull the velocity straight at stick x glide_speed):
+		# the stick turns the HEADING, at glide_turn at most, and the turn itself eases in and out (glide_w, which the animator banks him by); the speed is the one he
+		# took off with, easing to glide_speed; pulling back against the heading flares it down while he comes round.
+		var tw := 0.0
+		var cruise := C.glide_speed
+		if mag > 0.15:
+			var err := U.wrap_angle(atan2(dx, dz) - glide_yaw)
+			if absf(err) > 2.7 and absf(glide_w) > 0.2:      # straight back: keep coming round the way he already is
+				err = absf(err) * signf(glide_w)
+			tw = clampf(err * 2.2, -1.0, 1.0) * C.glide_turn * minf(1.0, mag * 1.4)
+			cruise *= 1.0 - C.glide_flare * clampf(-cos(err), 0.0, 1.0) * minf(1.0, mag * 1.4)
+		glide_w = U.damp(glide_w, tw, C.glide_bank_k, dt)
+		glide_yaw = U.wrap_angle(glide_yaw + glide_w * dt)
+		glide_v = move_toward(glide_v, cruise, (C.glide_accel if glide_v < cruise else C.glide_brake) * dt)
+		ttx = sin(glide_yaw) * glide_v
+		ttz = cos(glide_yaw) * glide_v
+		rate = 400.0
 	var ex := ttx - vx
 	var ez := ttz - vz
 	var el := sqrt(ex * ex + ez * ez)
@@ -679,6 +765,8 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	elif strafing or aiming:
 		var face := lock_yaw if (aiming and lock_on) else cam_yaw                       # an auto-aim lock turns him to the enemy he is shooting
 		yaw = U.damp_angle(yaw, face, 48.0 if aiming else C.strafe_turn_k, dt)    # shooting from the hip squares him up to the camera
+	elif gliding:
+		yaw = U.damp_angle(yaw, glide_yaw, 12.0, dt)      # he faces the way the glide carries him, not the stick (the stick only turns the glide)
 	elif mag > 0.12:
 		var ht := atan2(dx, dz)
 		var hd := absf(U.wrap_angle(ht - yaw))    # bigger heading error => faster turn, so pivots stay crisp
@@ -703,6 +791,8 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		bumped = true
 	if bumped and W.blocked(x, z, y, h, r, C.step_up):
 		_unwedge(dt)
+	if bumped and gliding:
+		glide_v = move_toward(glide_v, C.glide_min, 30.0 * dt)      # a wall takes the glide's speed; it builds again once he is clear
 
 	# ---- a ladder: walk or jump into one, or walk back over the edge at its head ----
 	if lad_cd <= 0.0 and not slamming and not is_ai_clone and not W.ladders.is_empty() and _try_ladder(dx, dz, mag):
@@ -723,6 +813,16 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	if not grounded:
 		var gr := (0.0 if wall_run != null else (C.gravity_up * 0.6 if jetting else (C.gravity_up if vy > 0.0 else C.gravity_down))) * (C.apex_grav if (not slamming and absf(vy) < C.apex_vel) else 1.0)
 		var v_new := maxf(-C.max_fall, vy - gr * dt)
+		if gliding:
+			# The cap holds him: gravity no longer pulls, a fall is taken up (at glide_catch, a moment, not at once) and becomes a steady, firm sink. As the propeller
+			# catches him it has not bitten yet, so he sags under that sink for a moment (glide_sag, dying away over glide_bite) and then settles (2026-11-30; it
+			# used to go straight to the sink). A hover's lift falls away gently, as before.
+			glide_t += dt
+			if vy > 0.0:
+				v_new = vy - gr * 0.45 * dt
+			else:
+				var sink := C.glide_fall + C.glide_sag * exp(-glide_t / C.glide_bite)
+				v_new = lerpf(vy, -sink, 1.0 - exp(-C.glide_catch * dt))
 		if wall_slide != null and v_new < -C.wall_slide_speed:      # the hands and boot drag on the wall: a slow slide, caught quickly
 			v_new = lerpf(v_new, -C.wall_slide_speed, 1.0 - exp(-14.0 * dt))
 		var dy := (vy + v_new) * 0.5 * dt
@@ -773,8 +873,15 @@ func step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		var s: Variant = W.water.call(&"at", x, z)
 		# (2026-11-28: walking down a bank into a pool he stayed grounded and walked on along the bottom under the water. Now past chest deep he swims; 1.25 sits under
 		# the swim's own stand-up line, s - 1.1, so he does not flick between the two)
+		# (2026-11-29: in the air it took only 0.25 under the surface, wherever he was: a jump in waist-deep water turned into a swim the moment he left the floor and again
+		# on the way down. Now in the air the water has to be deep enough to swim in, as for walking in: its floor past the same 1.25)
 		if s != null and y < float(s) - (1.25 if grounded else 0.25):
-			_enter_water(float(s))
+			var deep_enough := grounded
+			if not grounded:
+				var fl := W.ground_height(x, z, Config.radius, y + 0.05)
+				deep_enough = fl == -INF or fl < float(s) - 1.25
+			if deep_enough:
+				_enter_water(float(s))
 	if y < W.fall_reset_y:
 		reset()
 
@@ -831,19 +938,26 @@ func _wade_up(px: float, pz: float, H: float, r: float) -> bool:
 	return true
 
 
-## in the water: stroke along the surface (camera relative, like running), bob on the swells, sink in and come back up after a plunge; swim into a ladder to climb out
+## in the water: stroke along the surface (camera relative, like running), bob on the swells, sink in and come back up after a plunge; swim into a ladder to climb out.
+## UNDERWATER (2026-11-29, the user: "upgrade the swimming ... I also would like to add the ability to go underwater"). Camera-directed, the way modern swimmers do it (The Last of Us
+## Part II, Horizon, Uncharted): under the water the stick swims along the camera, so looking down and pushing forward dives; jump rises and crouch sinks straight up and down;
+## sprint is a kick, a surge you glide out of (with a short cooldown, so it has a rhythm); a slight buoyancy drifts you up when you stop. From the surface crouch duck-dives,
+## and so does swimming forward while looking steeply down. Come up near the top, heading up, and you break the surface (a gasp if you were short of air).
+## Air lasts Config.breath seconds and comes back at the surface; past it he drowns slowly (drown_hit: Game turns it into damage). Nothing on the HUD says so: bubbles, the
+## picture darkening and pulsing (fx/underwater.gd) and his strain say it.
 func _swim_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	var C := Config
 	var W := world
 	var m: Inp.Stick = inp.move
 	var r := C.radius
-	var H := 1.6      # the body's height in the water (low enough to pass under a pier deck)
+	var H := 1.6 if not under else 1.0      # the body's height in the water (low enough to pass under a pier deck; under water he lies along his stroke)
 	mode_t += dt
 	var sv: Variant = W.water.call(&"at", x, z) if W.water != null else null
 	if sv == null:
 		mode = &"normal"
 		grounded = false
 		swim_s = null
+		under = false
 		return    # carried off the edge of the water: fall as normal
 	var s: float = sv
 	swim_s = s
@@ -859,11 +973,28 @@ func _swim_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	var b_l3: Inp.Btn = inp.btn(&"l3")
 	var b_sprint: Inp.Btn = inp.btn(&"sprint")
 	var b_jump: Inp.Btn = inp.btn(&"jump")
+	var b_crouch: Inp.Btn = inp.btn(&"crouch")
 	if b_l3.pressed:
 		pad_sprint = not pad_sprint and mag > 0.3
 	if mag < 0.2:
 		pad_sprint = false
 	sprinting = mag > 0.3 and (pad_sprint or b_sprint.held)
+	kick_t += dt
+	var floor_y := W.ground_height(x, z, r, y + 0.3)
+	var room := s - (floor_y if floor_y > -INF else s - 50.0)      # how deep the water is here
+	# ---- going under: crouch, or swimming forward with the camera pitched well down, where it is deep enough ----
+	if not under and room > C.dive_room and mode_t > 0.25:
+		var steep := cam_pitch > 0.75 and m.y > 0.5
+		if b_crouch.pressed or steep:
+			under = true
+			under_t = 0.0
+			vy = minf(vy, -C.dive_v)
+			swim_pitch = 0.9
+			events.append(&"dive")
+	if under:
+		_under_step(dt, inp, cam_yaw, s, room, floor_y, b_jump, b_crouch, b_sprint)
+		return
+	air = minf(1.0, air + dt / C.breath_back)
 	# ---- horizontal: a slow push up to stroke speed, a long glide when you stop ----
 	var sp := (C.swim_sprint if sprinting else C.swim_speed) * (0.45 if deep > 0.5 else 1.0) * (slow_mul if slow_t > 0.0 else 1.0)
 	var tx := dx * sp
@@ -883,18 +1014,8 @@ func _swim_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		vz += ez / el * md
 	if mag > 0.12:
 		yaw = U.damp_angle(yaw, atan2(dx, dz), C.swim_turn_k, dt)
-	ix *= exp(-9.0 * dt)
-	iz *= exp(-9.0 * dt)
-	var nx := x + (vx + ix) * dt
-	if not W.blocked(nx, z, y, H, r, 0.05) or _wade_up(nx, z, H, r):
-		x = nx
-	else:
-		vx = 0.0
-	var nz := z + (vz + iz) * dt
-	if not W.blocked(x, nz, y, H, r, 0.05) or _wade_up(x, nz, H, r):
-		z = nz
-	else:
-		vz = 0.0
+	swim_pitch = U.damp(swim_pitch, 0.0, 4.0, dt)
+	_swim_move(dt, H, r)
 	# ---- vertical: buoyancy holds the body at its floating depth on the moving surface; a plunge sinks in and comes back up through the drag; a hop kicks you half out ----
 	var above := y - rest
 	hop_cd = maxf(0.0, hop_cd - dt)
@@ -903,7 +1024,8 @@ func _swim_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		vy = C.swim_hop
 		hop_cd = 0.5
 		events.append(&"swim_hop")
-	var a := -C.gravity_down * 0.7 if above > 0.02 else clampf(-above * 38.0, -14.0, 16.0) - vy * (2.1 if deep > 0.4 else 7.0)
+	# (2026-11-29: a softer spring than before, 38 -> 22, with the swell's own rise and fall: the body settles into the water instead of snapping to it)
+	var a := -C.gravity_down * 0.7 if above > 0.02 else clampf(-above * 22.0, -14.0, 16.0) - vy * (2.1 if deep > 0.4 else 5.0)
 	var head_old := y + H
 	vy += a * dt
 	y += vy * dt
@@ -918,11 +1040,7 @@ func _swim_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 		y = g
 		vy = maxf(0.0, vy)
 		if g > s - 1.1:
-			mode = &"normal"
-			grounded = true
-			swim_s = null
-			land_impact = 0.0
-			events.append(&"land")
+			_stand_up()
 			return
 	# ---- the stroke cycle (the animator draws it, the FX and sound follow its beats) ----
 	var spd := sqrt(vx * vx + vz * vz)
@@ -953,6 +1071,128 @@ func _swim_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 				continue
 			_mount_ladder(L)
 			return
+
+
+## out of the water onto your feet (the shallows)
+func _stand_up() -> void:
+	mode = &"normal"
+	grounded = true
+	swim_s = null
+	under = false
+	land_impact = 0.0
+	events.append(&"land")
+
+
+## horizontal moves in the water: axis by axis, climbing a bank's floor like a ramp (_wade_up)
+func _swim_move(dt: float, H: float, r: float) -> void:
+	var W := world
+	ix *= exp(-9.0 * dt)
+	iz *= exp(-9.0 * dt)
+	var nx := x + (vx + ix) * dt
+	if not W.blocked(nx, z, y, H, r, 0.05) or _wade_up(nx, z, H, r):
+		x = nx
+	else:
+		vx = 0.0
+	var nz := z + (vz + iz) * dt
+	if not W.blocked(x, nz, y, H, r, 0.05) or _wade_up(x, nz, H, r):
+		z = nz
+	else:
+		vz = 0.0
+
+
+## under the water: see _swim_step's note
+func _under_step(dt: float, inp: Variant, cam_yaw: float, s: float, room: float, _floor_y: float, b_jump: Inp.Btn, b_crouch: Inp.Btn, b_sprint: Inp.Btn) -> void:
+	var C := Config
+	var W := world
+	var m: Inp.Stick = inp.move
+	var r := C.radius
+	var H := 1.0
+	under_t += dt
+	# ---- breath ----
+	air = maxf(0.0, air - dt / C.breath)
+	if air <= 0.0:
+		drown_t += dt
+		if drown_t >= 1.0:
+			drown_t = 0.0
+			drown_hit += C.drown_dmg
+	else:
+		drown_t = 0.0
+	# ---- where the stick points: along the camera, its pitch included (a small dead band round level, so a forward swim stays level) ----
+	var pe := cam_pitch - 0.12
+	pe = signf(pe) * maxf(0.0, absf(pe) - 0.12) * 1.2
+	pe = clampf(pe, -1.35, 1.35)
+	var cp := cos(pe)
+	var fwd := Vector3(sin(cam_yaw) * cp, -sin(pe), cos(cam_yaw) * cp)
+	var rgt := Vector3(-cos(cam_yaw), 0.0, sin(cam_yaw))
+	var want := fwd * m.y + rgt * m.x
+	if want.length() > 1.0:
+		want = want.normalized()
+	var sp := (C.under_sprint if b_sprint.held and m.mag > 0.3 else C.under_speed) * (slow_mul if slow_t > 0.0 else 1.0)
+	var tv := want * sp
+	var lift := (1.0 if b_jump.held else 0.0) - (1.0 if b_crouch.held else 0.0)
+	tv.y += lift * C.under_rise
+	if m.mag < 0.15 and lift == 0.0:
+		tv.y += C.under_buoy      # left alone, he drifts up
+	# ---- the kick: a surge along where he is heading, then the glide ----
+	if b_sprint.pressed and kick_t >= C.kick_cd:
+		kick_t = 0.0
+		var kd := Vector3(vx, vy, vz)
+		if kd.length() < 0.5:
+			kd = fwd if m.mag < 0.15 else want
+		kd = kd.normalized()
+		vx += kd.x * C.kick_v
+		vy += kd.y * C.kick_v
+		vz += kd.z * C.kick_v
+		events.append(&"kick")
+	# water: velocity eases toward what you ask for, quickly when you push, slowly when you let go (a long glide)
+	var v := Vector3(vx, vy, vz)
+	var k := C.under_accel if tv.length() > 0.1 else C.under_drag
+	if kick_t < 0.35:
+		k = C.under_drag      # (a kick's surge is not eaten at once)
+	v = v.lerp(tv, 1.0 - exp(-k * dt))
+	vx = v.x
+	vy = v.y
+	vz = v.z
+	# ---- facing and pitch: the body lies along its heading ----
+	var hs := sqrt(vx * vx + vz * vz)
+	if hs > 0.35:
+		yaw = U.damp_angle(yaw, atan2(vx, vz), C.swim_turn_k * 0.8, dt)
+	var want_pitch := atan2(-vy, maxf(hs, 0.6)) if (hs > 0.3 or absf(vy) > 0.4) else 0.15
+	swim_pitch = U.damp(swim_pitch, clampf(want_pitch, -1.25, 1.25), 3.0, dt)
+	_swim_move(dt, H, r)
+	# ---- up and down: the floor stops you (you can push off it), anything overhead too, and the surface takes you back ----
+	var head_old := y + H
+	y += vy * dt
+	if vy > 0.0:
+		var cb := W.ceiling(x, z, r, head_old, y + H)
+		if not is_nan(cb):
+			y = cb - H - 1e-3
+			vy = minf(vy, 0.0)
+	var g := W.ground_height(x, z, r, y + 0.3)
+	if g > -INF and y <= g:
+		y = g
+		vy = maxf(0.0, vy)
+		if g > s - 1.1 and under_t > 0.4:      # come up into the shallows: on your feet
+			_stand_up()
+			return
+	# breaking the surface: near the top and not heading down
+	if y > s - C.swim_float - 0.2 and vy > -0.3 and under_t > 0.5:
+		under = false
+		vy = minf(vy, 2.5)
+		swim_pitch = minf(swim_pitch, 0.2)
+		gasp = 1.0 - air
+		events.append(&"surface")
+		return
+	if room < C.dive_room * 0.6 and y > s - C.swim_float - 0.6:      # (shallower than a dive needs: up you come)
+		under = false
+		events.append(&"surface")
+		return
+	# ---- the stroke cycle under water: a slow breaststroke, a beat with every kick ----
+	var spd := v.length()
+	var p0 := swim_ph
+	swim_ph = fmod(swim_ph + dt * (0.22 + spd * 0.12 if spd > 0.3 else 0.18), 1.0)
+	if spd > 0.5 and floori(swim_ph * 2.0) != floori(p0 * 2.0):
+		events.append(&"under_stroke")
 
 
 ## Mount a ladder: from the front (walking, jumping or swimming into it) he takes hold where he is; from its head (top) the pull-up plays backwards, over the edge and down onto the rungs.
@@ -1558,8 +1798,34 @@ func _try_ledge(dx: float, dz: float, mag: float) -> void:
 	e.x0 = x
 	e.z0 = z
 	e.y0 = y
+	e.ref = W.surface_in(x + fx * (r + 0.3), z + fz * (r + 0.3), T - 0.3, T + 0.3)
 	ledge = e
 	events.append(&"ledge")
+
+
+## A lip that moves up and down under his hands (a platform driven by Solid.set_span: THE DOZING HILLS' breathing knolls) carries him with it, hanging, shimmying and
+## through the pull-up, which then ends standing on it (2026-11-30: he stayed at the height he caught it at while the knoll moved). The top is looked up again each
+## step where his hands are; a lip that has not moved gives the same height back, so nothing changes on a static ledge. False: the top is gone, he has let go.
+func _ledge_follow() -> bool:
+	var L := ledge
+	if L.rev or L.ref == -INF:
+		return true
+	var d := Config.radius + 0.3
+	var now := world.surface_in(L.x0 + L.fx * d, L.z0 + L.fz * d, L.ref - 0.6, L.ref + 0.6)
+	if now == -INF:
+		if mode == &"hang":
+			_let_go()
+			events.append(&"ledge_drop")
+			return false
+		return true
+	var dy := now - L.ref
+	if dy != 0.0:
+		L.ref = now
+		L.t += dy
+		L.y0 += dy
+		if mode == &"hang":
+			y += dy
+	return true
 
 
 ## Hanging: after the catch, push at the wall or press jump to pull up; push along it to shimmy hand over hand; crouch (or hold the stick away) to drop,
@@ -1569,6 +1835,8 @@ func _ledge_step(dt: float, inp: Variant, cam_yaw: float) -> void:
 	var C := Config
 	var L := ledge
 	mode_t += dt
+	if not _ledge_follow():
+		return
 	if mode == &"hang":
 		if mode_t < C.hang_time:
 			return      # the catch
@@ -1700,6 +1968,7 @@ func _shimmy(d: float) -> void:
 	L.x0 = x
 	L.z0 = z
 	L.y0 = y
+	L.ref = W.surface_in(x + L.fx * (r + 0.3), z + L.fz * (r + 0.3), T - 0.3, T + 0.3)
 	var ph0 := hang_ph
 	hang_ph += d / 0.5        # one cycle = two hand moves of 0.25 m
 	if floori(hang_ph * 2.0) != floori(ph0 * 2.0):

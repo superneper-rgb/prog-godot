@@ -145,6 +145,18 @@ var phase := 0.0
 var t := 0.0
 var w_sp := 0.0
 var w_air := 0.0
+var w_glide := 0.0              # the cap glide (THE DOZING HILLS): arms out, leaning into it, the propeller flat out
+var gl_bank := 0.0              # how hard the glide is turning, -1..1 (+ = to his left): the body rolls into it
+const GLIDE_BANK := 0.45        # the roll at a full turn (rad)
+const GLIDE_SPIN := 24.0        # the propeller in the glide (rad/s): slow enough to see it go round ...
+const HOVER_SPIN := 22.0        # ... and this much more as the hover revs it
+const GLIDE_PROP := 2.6         # its size in the glide (1 = the toy on the cap)
+const GLIDE_PROP_UP := 0.06     # ... lifted this much clear of the cap (the head bone's units)
+var _prop_at := Vector3.ZERO    # where it sits on the cap
+var _prop_big := false
+var _prop_mat: StandardMaterial3D = null
+var _prop_smear: MeshInstance3D = null
+var _prop_smear_mat: StandardMaterial3D = null
 var w_cr := 0.0
 var w_strafe := 0.0
 var w_hang := 0.0
@@ -192,6 +204,7 @@ var u_air := NAN
 var wrc := 0.0
 var sw_cr := 0.0
 var sw_pitch := 0.0
+var sw_under := 0.0          # under the water (Player.under): the breaststroke takes over from the crawl / treading (2026-11-29)
 var sl_d := 0.0
 var twist := 0.0
 var rl_reach := 0.0
@@ -367,6 +380,9 @@ func _init(gltf_scene: Node3D, build: Builds.Build = null) -> void:
 		r.rest_w = skel.get_bone_global_rest(r.bone).basis.get_rotation_quaternion()      # rest-pose world rotations (chest frame for held weapons)
 	_skinned_setup(model)
 	prop = model.find_child("propeller", true, false) as Node3D     # Tommy's beanie propeller
+	if prop != null:
+		_prop_at = prop.position
+		_prop_fx()
 	for s in 2:
 		_arm_u[s] = _bone_of(&"upper_arm" , s)
 		_arm_f[s] = _bone_of(&"forearm", s)
@@ -961,6 +977,7 @@ func update(dt: float, P: Player) -> void:
 
 	# ---- smoothed layer weights ----
 	w_air = U.damp(w_air, 1.0 if (not P.grounded and normal) else 0.0, 13.0, dt)
+	w_glide = U.damp(w_glide, 1.0 if P.gliding else 0.0, 7.0, dt)
 	w_hang = U.damp(w_hang, 1.0 if (P.mode == &"hang" or P.mode == &"pull" or P.mode == &"pole") else 0.0, 22.0, dt)
 	w_swim = U.damp(w_swim, 1.0 if P.mode == &"swim" else 0.0, 9.0, dt)
 	w_lad = U.damp(w_lad, 1.0 if P.mode == &"ladder" else 0.0, 14.0, dt)   # in the water / up a ladder
@@ -1029,14 +1046,25 @@ func update(dt: float, P: Player) -> void:
 	if B.arm_out != 0.0:
 		_add(UPPER_ARM_L, 0.0, 0.0, B.arm_out)
 		_add(UPPER_ARM_R, 0.0, 0.0, -B.arm_out)
+	if w_glide > 0.002:      # gliding: arms flung out like wings, a little flap at the hover
+		var fl := 0.25 * sin(minf(1.0, P.hover_t / 0.45) * TAU) if P.hover_t < 0.45 else 0.0
+		_add(UPPER_ARM_L, 0.0, 0.0, (0.95 + fl) * w_glide)
+		_add(UPPER_ARM_R, 0.0, 0.0, -(0.95 + fl) * w_glide)
+		# banked into the turn (the whole body rolls with gl_bank where the actor is placed, below): the head looks into the turn and stays nearer level than the body
+		_add(HEAD, 0.0, 0.3 * gl_bank, GLIDE_BANK * 0.45 * gl_bank, w_glide)
+		_add(SPINE2, 0.0, 0.12 * gl_bank, 0.0, w_glide)
 	if B.head_k != 1.0:
 		pose[NECK] *= B.head_k
 		pose[HEAD] *= B.head_k
 	if prop != null:
 		var spin := 2.5 + 9.0 * run + 10.0 * _wsp + 26.0 * w_air + 30.0 * w_flip + 16.0 * w_hang + 22.0 * w_slam + 8.0 * w_swim + 10.0 * w_lad
-		prop_v = U.damp(prop_v, spin, 4.0 if prop_v < spin else 1.2, dt)       # spins up quickly, winds down slowly
+		# Gliding, it turns at a speed the eye can follow (2026-11-30, the user: "I want people to really see the propellor spinning". It used to go 30 rad/s faster
+		# still in the glide: two blades at 58 rad/s are a flicker at 60 frames a second, not a turning propeller). The hover revs it for a moment.
+		var rev := exp(-P.hover_t / 0.55) if P.gliding else 0.0
+		spin = lerpf(spin, GLIDE_SPIN + HOVER_SPIN * rev, w_glide)
+		prop_v = U.damp(prop_v, spin, 4.0 if prop_v < spin else lerpf(1.2, 3.0, w_glide), dt)       # spins up quickly, winds down slowly
 		prop_a = fmod(prop_a + prop_v * dt, TAU)
-		prop.rotation = Vector3(0.0, prop_a, 0.0)
+		prop.rotation = Vector3(0.0, prop_a, 0.0)      # (the glide's own pose of it comes after the body is posed: _prop_glide)
 	var operating := P.factory_interaction
 	if operating != null and operating.weight > 0.01:
 		_add(SPINE1, 0.08, 0.0, 0.0, operating.weight)
@@ -1084,8 +1112,101 @@ func update(dt: float, P: Player) -> void:
 					skel.set_bone_pose_rotation(rec.bone, rec.rest * q_axis(Vector3.RIGHT, FCURL * 0.45 * operating.weight))
 	_power(P)
 	_jaw_step(dt)
+	_prop_glide(P)
 	if hair != null:
 		hair.update(dt, 1.0 - w_seat, 1.0 - w_swim)     # last: it swings off the head's final pose and place
+
+
+## The beanie propeller's smear (THE DOZING HILLS' glide): a faint fan trailing each blade, turning with it, so the spin reads in a single frame and at this
+## level's low resolution. Built once with the character; shown only while the glide is on.
+func _prop_fx() -> void:
+	var pm := prop as MeshInstance3D
+	if pm == null or pm.mesh == null:
+		return
+	# its own copy of the blades' material, so the glide can light them from inside (from behind, in the shade of his own head, they went the colour of the sand)
+	var bm := pm.get_active_material(0) as StandardMaterial3D
+	if bm != null:
+		_prop_mat = bm.duplicate() as StandardMaterial3D
+		_prop_mat.emission_enabled = true
+		_prop_mat.emission = bm.albedo_color
+		_prop_mat.emission_energy_multiplier = 0.0
+		pm.material_override = _prop_mat
+	var bb := pm.mesh.get_aabb()
+	var r1 := maxf(absf(bb.position.x), absf(bb.end.x))      # (the blades lie along the mesh's own X)
+	var r0 := r1 * 0.14
+	var col := Color(1.0, 0.97, 0.78)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const SEG := 6
+	const ARC := 1.35      # rad of fan behind each blade
+	for side: float in [1.0, -1.0]:
+		for i in SEG:
+			var a0 := ARC * float(i) / SEG + 0.05
+			var a1 := ARC * float(i + 1) / SEG + 0.05
+			var c0 := Color(col.r, col.g, col.b, pow(1.0 - float(i) / SEG, 1.6))
+			var c1 := Color(col.r, col.g, col.b, pow(1.0 - float(i + 1) / SEG, 1.6))
+			# (the propeller turns with its +X tip going toward -Z, so what is behind that blade is on its +Z side; the other blade the other way round)
+			var p00 := Vector3(cos(a0) * r0, 0.0, sin(a0) * r0) * side
+			var p01 := Vector3(cos(a0) * r1, 0.0, sin(a0) * r1) * side
+			var p10 := Vector3(cos(a1) * r0, 0.0, sin(a1) * r0) * side
+			var p11 := Vector3(cos(a1) * r1, 0.0, sin(a1) * r1) * side
+			for v: Array in [[p00, c0], [p01, c0], [p11, c1], [p00, c0], [p11, c1], [p10, c1]]:
+				st.set_color(v[1])
+				st.add_vertex(v[0])
+	_prop_smear_mat = StandardMaterial3D.new()
+	_prop_smear_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_prop_smear_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_prop_smear_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_prop_smear_mat.vertex_color_use_as_albedo = true
+	_prop_smear_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.0)
+	_prop_smear = MeshInstance3D.new()
+	_prop_smear.name = "PropSmear"
+	_prop_smear.mesh = st.commit()
+	_prop_smear.material_override = _prop_smear_mat
+	_prop_smear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_prop_smear.visible = false
+	prop.add_child(_prop_smear)
+
+
+## The propeller while it carries him (Config.glide_speed levels; after the body is posed). On the cap it is a toy a hand wide and nobody can see it from the camera,
+## so in the glide and the hover it opens out to a rotor as wide as he is, stands level over him however he leans (it is what holds him up) and rolls a little with
+## the bank, and each blade drags its smear (_prop_fx). (2026-11-30, the user: "I want people to really see the propellor spinning".)
+func _prop_glide(P: Player) -> void:
+	if prop == null:
+		return
+	var g := w_glide
+	if g <= 0.002:
+		if _prop_big:
+			_prop_big = false
+			prop.scale = Vector3.ONE
+			prop.position = _prop_at
+			if _prop_smear != null:
+				_prop_smear.visible = false
+			if _prop_mat != null:
+				_prop_mat.emission_energy_multiplier = 0.0
+		return
+	_prop_big = true
+	var q := Quaternion(Vector3.UP, prop_a)
+	var head: BoneRec = by_key.get(&"head")
+	if head != null:
+		var qh := bone_world_quat(head.bone)
+		var fwd := Vector3(sin(P.yaw), 0.0, cos(P.yaw))
+		var want := Vector3.UP.rotated(fwd, -GLIDE_BANK * 0.6 * gl_bank)
+		var fix := Quaternion.IDENTITY.slerp(Quaternion((qh * Vector3.UP).normalized(), want), g)
+		q = q_inv(qh) * fix * qh * q
+	var e := U.ease_in_out(g)
+	var b := Basis(q)
+	b.x *= lerpf(1.0, GLIDE_PROP, e)
+	b.y *= lerpf(1.0, GLIDE_PROP * 0.6, e)
+	b.z *= lerpf(1.0, GLIDE_PROP, e)
+	prop.basis = b
+	prop.position = _prop_at + Vector3(0.0, GLIDE_PROP_UP * e, 0.0)
+	if _prop_mat != null:
+		_prop_mat.emission_energy_multiplier = 0.7 * e
+	if _prop_smear != null:
+		var a := e * clampf((prop_v - 8.0) / 14.0, 0.0, 1.0) * 0.7
+		_prop_smear.visible = a > 0.01
+		_prop_smear_mat.albedo_color = Color(1.0, 1.0, 1.0, a)
 
 
 ## Prog's jaw (his new head, 2026-11-15: lower lip, chin, lower teeth and tongue ride on it): while `talking`, it opens and closes in a syllable rhythm of
@@ -1529,7 +1650,9 @@ func _layer_ledge(P: Player) -> void:
 
 # ================= SWIMMING: the front crawl when moving, treading water at rest (the body's pitch, roll and depth are set in _apply) =================
 func _layer_swim(dt: float, P: Player) -> void:
-	var wsw := w_swim
+	sw_under = U.damp(sw_under, 1.0 if P.under else 0.0, 5.0, dt)
+	var wu := w_swim * sw_under
+	var wsw := w_swim * (1.0 - sw_under)
 	var spw := U.hyp(P.vx, P.vz)
 	sw_cr = U.damp(sw_cr, clampf((spw - 0.5) / 2.0, 0.0, 1.0), 4.0, dt)
 	var cr := sw_cr
@@ -1571,7 +1694,71 @@ func _layer_swim(dt: float, P: Player) -> void:
 	_add(SPINE1, 0.06, 0.0, 0.0, wt)
 	_add(HEAD, -0.06 + 0.04 * sin(tt * 0.7), 0.15 * sin(tt * 0.4), 0.0, wt)
 	_add(CHEST, 0.02 * sin(tt * 1.6), 0.0, 0.0, wt)
-	sw_pitch = lerpf(0.1, 1.32, cr) + 0.04 * sin(2.0 * ph) * cr    # _apply tips the whole body forward onto the water as the crawl takes over
+	var surf_pitch := lerpf(0.1, 1.32, cr) + 0.04 * sin(2.0 * ph) * cr    # _apply tips the whole body forward onto the water as the crawl takes over
+	if wu > 0.002:
+		_layer_under(P, wu)
+	# under the water he lies along his heading: level is 1.45 (a little head-up), nose down to dive, up to climb; a kick rocks him
+	var kick := maxf(0.0, 1.0 - P.kick_t / 0.45)
+	var under_pitch := 1.45 + 0.9 * P.swim_pitch + 0.12 * sin(P.kick_t * 22.0) * kick
+	sw_pitch = lerpf(surf_pitch, under_pitch, sw_under)
+
+
+## UNDER THE WATER: a slow breaststroke. Arms reach out ahead, sweep out and round to the chest, then shoot forward again while the legs frog-kick; then a glide.
+## A kick (sprint) is a dolphin kick over it: legs together, fast and hard.
+func _layer_under(P: Player, wu: float) -> void:
+	var u := P.swim_ph
+	for side in 2:
+		var sd := 1.0 if side == 0 else -1.0
+		var ax := -2.95
+		var az := 0.08
+		var el := 0.0
+		if u < 0.35:      # the pull: out and round
+			var k := u / 0.35
+			var e := k * k * (3.0 - 2.0 * k)
+			ax = lerpf(-2.95, -1.35, e)
+			az = lerpf(0.08, 1.05, sin(PI * minf(1.0, k * 1.2)))
+			el = -0.5 * sin(PI * k)
+		elif u < 0.55:    # in under the chest, elbows bent
+			var k := (u - 0.35) / 0.2
+			ax = lerpf(-1.35, -1.9, k)
+			az = lerpf(0.6, 0.15, k)
+			el = lerpf(-1.4, -2.0, sin(PI * 0.5 * k))
+		elif u < 0.7:     # and shot forward again
+			var k := (u - 0.55) / 0.15
+			ax = lerpf(-1.9, -2.95, k)
+			az = 0.15
+			el = lerpf(-2.0, 0.0, k)
+		_add(UPPER_ARM_L + side, ax, 0.0, sd * az, wu)
+		_add(FOREARM_L + side, el, 0.0, 0.0, wu)
+		_add(HAND_L + side, -0.15, 0.0, 0.0, wu)
+		# the frog kick: knees drawn up and out, then a snap back together, then long legs for the glide
+		var th := 0.05
+		var shn := 0.12
+		var spread := 0.06
+		if u >= 0.35 and u < 0.55:
+			var k := (u - 0.35) / 0.2
+			th = lerpf(0.05, -0.95, k)
+			shn = lerpf(0.12, 1.9, k)
+			spread = lerpf(0.06, 0.5, k)
+		elif u >= 0.55 and u < 0.68:
+			var k := (u - 0.55) / 0.13
+			th = lerpf(-0.95, 0.05, k)
+			shn = lerpf(1.9, 0.12, k)
+			spread = lerpf(0.5, 0.06, k * k)
+		var kick := maxf(0.0, 1.0 - P.kick_t / 0.45)      # the dolphin kick
+		var dk := sin(P.kick_t * 22.0) * kick
+		th += 0.45 * dk
+		shn += 0.5 * maxf(0.0, -dk) * kick
+		spread *= 1.0 - kick
+		_add(THIGH_L + side, th, 0.0, sd * spread, wu)
+		_add(SHIN_L + side, shn, 0.0, 0.0, wu)
+		_add(FOOT_L + side, 0.8, 0.0, 0.0, wu)
+	_add(SPINE1, -0.08, 0.0, 0.0, wu)
+	_add(NECK, -0.35, 0.0, 0.0, wu)
+	_add(HEAD, -0.55 + 0.25 * clampf(P.swim_pitch, -1.0, 1.0), 0.0, 0.0, wu)      # looking where he goes
+	var strain := clampf((0.35 - P.air) / 0.35, 0.0, 1.0)      # short of air: the chest heaves, the head jerks
+	_add(CHEST, 0.06 * strain * sin(t * 9.0), 0.0, 0.0, wu)
+	_add(HEAD, 0.0, 0.18 * strain * sin(t * 5.3), 0.0, wu)
 
 
 # ================= LADDER: hand over hand up the rungs, the opposite foot stepping with each hand =================
@@ -1903,8 +2090,13 @@ func _apply(P: Player) -> void:
 		rx += sw_pitch * wsw
 		var cr := sw_cr
 		var sy := P.y + Config.swim_float - lerpf(0.36, 0.0, cr) * B.scale + 0.03 * sin(TAU * 2.0 * P.swim_ph) * cr
+		sy = lerpf(sy, P.y + 0.55, sw_under)      # (under the water: the body lies at the middle of its swimming height)
 		pos.y = lerpf(pos.y, sy, wsw)
 	actor.position = pos
+	# the glide: leaning into it (more the faster it carries him), and the whole body banked into its turn (2026-11-30: the glide's weight, Player.glide_w)
+	gl_bank = U.damp(gl_bank, clampf(P.glide_w / maxf(0.1, Config.glide_turn), -1.0, 1.0) if P.gliding else 0.0, 10.0, adt)
+	rx += (0.1 + 0.15 * clampf(P.glide_v / maxf(1.0, Config.glide_speed), 0.0, 1.2)) * w_glide
+	rz -= GLIDE_BANK * gl_bank * w_glide
 	actor.rotation = Vector3(rx, P.yaw, rz)     # (a Node3D's Euler order is YXZ, the same as the JS actor's)
 	if seat_last != null and (w_seat > 0.002 or (seat != null and not is_nan(seat.sw) and seat.sw > 0.002)):
 		_seat_place(seat_last, w_seat, rx, P.yaw, rz)

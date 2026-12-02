@@ -403,8 +403,8 @@ func update(dt: float, P: Player) -> void:
 		if ev != null:
 			var v: Variant = ev.bot_by_id.get(r.id)
 			if v != null and is_instance_valid(v):
-				if v is RobotView:
-					var sp: Vector3 = (v as RobotView).spine_world()
+				if v is RobotView or v is FointUnitView:
+					var sp: Vector3 = v.spine_world()
 					if sp.distance_squared_to(Vector3(r.x, r.y, r.z)) < 16.0:
 						anchor = sp
 				elif v is DroneView:

@@ -7,11 +7,12 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BLENDER = process.env.BLENDER || 'C:/Program Files/Blender Foundation/Blender 5.2/blender.exe';
 const OUT = path.resolve(HERE, '../../assets/vehicles/city');
-const KINDS = ['sedan', 'hatch', 'taxi', 'van', 'truck', 'bus', 'saucerG', 'saucerN', 'saucerB', 'skyLimo', 'skyDart'];
+const KINDS = ['sedan', 'hatch', 'taxi', 'van', 'truck', 'bus', 'saucerG', 'saucerN', 'saucerB', 'skyLimo', 'skyDart', 'busStage'];
+const FULL_ONLY = ['busStage'];      // set pieces: the street never draws them, so they get no lighter mesh
 const want = process.argv.slice(2).length ? process.argv.slice(2) : KINDS;
 let bad = 0;
 for (const k of want) {
-  for (const lod of [[], ['lod']]) {
+  for (const lod of FULL_ONLY.includes(k) ? [[]] : [[], ['lod']]) {
     const r = spawnSync(BLENDER, ['-b', '--factory-startup', '--python', path.join(HERE, 'build_cars.py'), '--', k, OUT, ...lod], { encoding: 'utf8' });
     const out = (r.stdout || '') + (r.stderr || '');
     const tris = out.split('\n').find((l) => l.startsWith('TRIS'));

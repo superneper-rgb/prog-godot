@@ -105,6 +105,13 @@ func _mix(p: AudioStreamPlayer, v: float, dt: float) -> void:
 	p.volume_db = linear_to_db(maxf(cur * 0.9, 1e-5))
 
 
+func mute_all() -> void:
+	for p: AudioStreamPlayer in [_city, _hiss, _fridge, _buzz, _rain]:
+		if p != null:
+			_vol[p] = 0.0
+			p.volume_db = -80.0
+
+
 func update(dt: float, P: Player, props: AptProps) -> void:
 	if P == null:
 		return

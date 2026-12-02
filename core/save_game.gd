@@ -2,6 +2,7 @@ class_name SaveGame
 extends RefCounted
 ## SAVE GAME (JS save/save-game.js): three autosave slots, one plain-JSON record per slot holding everything the player has earned (where they are, money, weapons + ammo, armor, implants, story).
 ## Storage: user://slot.1.json .. user://slot.3.json = the records, user://slot.txt = the slot in use. The game keeps ONE live record (`data`), changes it in place and calls write().
+## `level_data` {key: anything JSON} is a level's own progress (level_get / level_set below): what was collected or beaten there, kept with the slot.
 ## Record: where {level, spawn_at, cp}, money, gear {slots, ammo, reserve, equip}, granted {level: [weapon ids]}, armor {owned, equipped}, powers {owned, equipped}, story {flag: true}, arena {wins}, done {level: true}, play_ms, created_at, saved_at.
 ## A game started with --level= (tests, the dev's quick launch) keeps its record in memory only, so it never overwrites a real slot.
 
@@ -34,7 +35,18 @@ static func _now() -> float:
 static func blank_save() -> Dictionary:
 	return {"v": VERSION, "created_at": _now(), "saved_at": 0.0, "play_ms": 0.0, "where": {"level": "", "spawn_at": "", "cp": null}, "money": START_MONEY,
 		"gear": {"slots": [], "ammo": {}, "reserve": {}, "equip": null}, "granted": {}, "armor": {"owned": ["standard"], "equipped": "standard"},
-		"powers": {"owned": [], "equipped": null}, "story": {}, "arena": {}, "done": {}}
+		"powers": {"owned": [], "equipped": null}, "story": {}, "arena": {}, "done": {}, "level_data": {}}
+
+
+## A level's own progress in a record (THE DOZING HILLS' beads and popped dreams, 2026-11-30: they used to sit at the record's top level, which clean() drops on load)
+static func level_get(rec: Dictionary, key: String, def: Variant) -> Variant:
+	return _obj(rec.get("level_data")).get(key, def)
+
+
+static func level_set(rec: Dictionary, key: String, value: Variant) -> void:
+	if not (rec.get("level_data") is Dictionary):
+		rec["level_data"] = {}
+	rec["level_data"][key] = value
 
 
 static func _obj(o: Variant) -> Dictionary:
@@ -72,7 +84,7 @@ static func clean(r: Variant) -> Dictionary:
 		"granted": granted,
 		"armor": {"owned": _arr(armor.get("owned")), "equipped": armor.get("equipped", "standard") if armor.get("equipped") else "standard"},
 		"powers": {"owned": _arr(powers.get("owned")), "equipped": powers.get("equipped") if powers.get("equipped") else null},
-		"story": _obj(d.get("story")), "arena": _obj(d.get("arena")), "done": _obj(d.get("done"))}
+		"story": _obj(d.get("story")), "arena": _obj(d.get("arena")), "done": _obj(d.get("done")), "level_data": _obj(d.get("level_data"))}
 
 
 func _path(n: int) -> String:

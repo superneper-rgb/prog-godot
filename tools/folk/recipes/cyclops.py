@@ -358,11 +358,6 @@ def skin_rules(P, part, piece, names):
     allow(cp, "chest")
     rig[cp] = ix["chest"]
     bp = piece == 1
-    # the trousers below the jacket's ribbed hem (0.87) and the shoes; the hem itself stays with the torso
-    legs = bp & (z < 0.835) & ~np.isin(part, (TEE, ZIP))
-    allow(legs & (z > 0.68), "hips")
-    allow(legs & (x > -0.04), "thigh.L", "shin.L", "foot.L")
-    allow(legs & (x < 0.04), "thigh.R", "shin.R", "foot.R")
     Q = P.copy()
     Q[:, 0] = np.abs(Q[:, 0])
 
@@ -370,11 +365,21 @@ def skin_rules(P, part, piece, names):
         ab = b - a
         t = np.clip(((Q - a) @ ab) / float(ab @ ab), 0.0, 1.0)
         return np.linalg.norm(Q - a - np.outer(t, ab), axis=1)
-    arm_d = np.minimum(np.minimum(seg(SHOULDER, ELBOW) - 0.085, seg(ELBOW, WRIST) - 0.07), seg(WRIST, WRIST - HAND[:, 2] * 0.15) - 0.05)
+    arm_d = np.minimum(np.minimum(seg(SHOULDER, ELBOW) - 0.085, seg(ELBOW, WRIST) - 0.07), seg(WRIST, WRIST - HAND[:, 2] * 0.16) - 0.055)
     body_d = torso_core().eval(P)[0] - 0.018
-    arms = bp & ~legs & (Q[:, 0] > 0.2) & (arm_d < body_d)
+    # Arms first (before legs!): wrists/hands hang below z = 0.835 at |x| > 0.24, whereas trousers stay inside |x| < 0.23.
+    arms = bp & (Q[:, 0] > 0.22) & ((arm_d < body_d) | ((z < 0.84) & (Q[:, 0] > 0.26)))
     allow(arms & (x > 0), "upper_arm.L", "forearm.L", "hand.L")
     allow(arms & (x <= 0), "upper_arm.R", "forearm.R", "hand.R")
+    hand_along = (Q - WRIST) @ (-HAND[:, 2])
+    hand_m = arms & (hand_along > 0.02) & (seg(WRIST, WRIST - HAND[:, 2] * 0.18) < 0.08)
+    rig[hand_m & (x > 0)] = ix["hand.L"]
+    rig[hand_m & (x <= 0)] = ix["hand.R"]
+    # the trousers below the jacket's ribbed hem (0.87) and the shoes; the hem itself stays with the torso
+    legs = bp & ~arms & (z < 0.835) & ~np.isin(part, (TEE, ZIP))
+    allow(legs & (z > 0.68), "hips")
+    allow(legs & (x > -0.04), "thigh.L", "shin.L", "foot.L")
+    allow(legs & (x < 0.04), "thigh.R", "shin.R", "foot.R")
     root = arms & (arm_d > body_d - 0.03)               # where the sleeve meets the jacket
     allow(root, "chest")
     allow(root & (x > 0), "shoulder.L")

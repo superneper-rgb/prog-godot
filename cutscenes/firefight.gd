@@ -133,13 +133,12 @@ func _update_bolts(dt: float) -> void:
 # ---- Tommy's voice (a short synthesised line) + subtitles in the shared dialogue box ----
 func _say(text: String) -> void:
 	_line = {"text": text, "t0": t, "shown": 0, "voiced": 0}
-	Game.ui.dialog.show_box(true)
-	Game.ui.dialog.set_content("", "", "")
+	Game.ui.dialog.subtitle(text)      # plain, the whole line at once: every cutscene's subtitles (user, 2026-12-02)
 
 
 func _end_line() -> void:
 	_line = null
-	Game.ui.dialog.show_box(false)
+	Game.ui.dialog.subtitle("")
 
 
 func _tick_line() -> void:
@@ -153,9 +152,6 @@ func _tick_line() -> void:
 		if "aeiou".contains(ch) and not "aeiou".contains(prev):
 			PhoneVoice.own_syllable(150.0, 1.08, 0.6, 0.1, 0.2, 1.04, 0.78, 0.8, ch, i, PhoneVoice.last_syllable(text, i))
 	_line["voiced"] = n
-	if n != int(_line["shown"]):
-		_line["shown"] = n
-		Game.ui.dialog.set_content(TOMMY["name"], text.substr(0, n), "")
 
 
 # ---- the heroes ----

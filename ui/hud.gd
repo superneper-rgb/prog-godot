@@ -360,11 +360,12 @@ class ManaView extends Control:
 		draw_rect(r, Color("ff5a4a") if shake != 0.0 else Color(120.0 / 255.0, 200.0 / 255.0, 1.0, 0.35), false, 1.0)
 
 
-# ---- the key cap in a prompt (JS vdKey): the keyboard's chamfered key, or the pad's round coloured button ----
+# ---- the key cap in a prompt (JS vdKey): the keyboard's chamfered key, or the pad's round coloured button. Its look is its DialogSkin's (ui/dialog_skin.gd; none set = the standard one) ----
 class VdKey extends Control:
 	var k := "X"
 	var pad := false
 	var fs := 14
+	var skin: DialogSkin = null
 	func _init(p_k: String = "X", p_pad: bool = false, p_fs: int = 14) -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_key(p_k, p_pad, p_fs)
@@ -372,86 +373,39 @@ class VdKey extends Control:
 		k = p_k
 		pad = p_pad
 		fs = p_fs
-		var f := CrtTheme.font(&"raj600")
-		if pad:
-			custom_minimum_size = Vector2(maxf(fs * 1.8, CrtTheme.text_w(f, k, fs) + 10.0), fs * 1.8) if not (k in ["A", "B", "X", "Y"]) else Vector2(fs * 1.8, fs * 1.8)
-		else:
-			custom_minimum_size = Vector2(maxf(fs * 1.9, CrtTheme.text_w(f, k, fs) + 12.0), fs * 1.75)
+		custom_minimum_size = (skin if skin != null else DialogSkin.standard()).key_size(k, pad, fs)
 		queue_redraw()
 	func _draw() -> void:
-		var f := CrtTheme.font(&"raj600")
-		var w := size.x
-		var h := size.y
-		var y := CrtTheme.baseline(f, fs, 0.0, h)
-		var tw := CrtTheme.text_w(f, k, fs)
-		if pad:
-			var col := Color("5b6672")
-			var ink := Color.WHITE
-			match k:
-				"A":
-					col = Color("2e9e4a")
-				"B":
-					col = Color("c8392d")
-				"X":
-					col = Color("2d6fd0")
-				"Y":
-					col = Color("cfa21c")
-					ink = Color("1a1400")
-			if k in ["A", "B", "X", "Y"]:
-				draw_circle(Vector2(w, h) * 0.5, h * 0.5, col, true, -1.0, true)
-			else:
-				draw_style_box(CrtTheme.panel(col, 4), Rect2(Vector2.ZERO, Vector2(w, h)))
-			draw_string(f, Vector2((w - tw) * 0.5, y), k, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
-		else:
-			# clip-path: polygon(3px 0, 100% 0, 100% calc(100% - 3px), calc(100% - 3px) 100%, 0 100%, 0 3px)
-			var c := 3.0
-			draw_colored_polygon(PackedVector2Array([Vector2(c, 0), Vector2(w, 0), Vector2(w, h - c), Vector2(w - c, h), Vector2(0, h), Vector2(0, c)]), Color("dfeaf2"))
-			draw_string(f, Vector2((w - tw) * 0.5, y), k, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("081018"))
+		(skin if skin != null else DialogSkin.standard()).draw_key(self)
 
 
-# ---- the near-interact hint (#shophint) ----
+# ---- the near-interact hint (#shophint). Its look is its DialogSkin's (ui/dialog_skin.gd): the standard chamfered tab, or the own look of the level in play ----
 class HintBox extends HBoxContainer:
 	var cls := ""
 	var key_box: VdKey
 	var lab: Label
+	var skin: DialogSkin = null
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_theme_constant_override(&"separation", 10)
 		alignment = BoxContainer.ALIGNMENT_CENTER
 		key_box = VdKey.new("X", false, 14)
 		key_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		add_child(key_box)
-		lab = CrtTheme.label("", &"raj600", 15, Color("e2edf5"), 2)
+		lab = Label.new()
+		lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(lab)
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		var pl := 8.0
-		var pr := 18.0
-		var r := Rect2(-pl, -7.0, w + pl + pr, h + 14.0)
-		if cls.begins_with("drop"):
-			pr = 16.0
-			r = Rect2(-pl if not cls.contains("dim") else -16.0, -7.0, w + (pl if not cls.contains("dim") else 16.0) + pr, h + 14.0)
-			draw_style_box(CrtTheme.panel(Color(8.0 / 255.0, 10.0 / 255.0, 12.0 / 255.0, 0.55), 12, Color(1, 1, 1, 0.12)), r)
+		use(DialogSkin.standard())
+	## Take a skin's look (the label's type, the key cap, the spacing)
+	func use(s: DialogSkin) -> void:
+		if s == skin:
 			return
-		var hc := Color(54.0 / 255.0, 224.0 / 255.0, 1.0, 0.6)
-		match cls:
-			"armor":
-				hc = Color(1.0, 182.0 / 255.0, 39.0 / 255.0, 0.7)
-			"closed":
-				hc = Color(1.0, 120.0 / 255.0, 100.0 / 255.0, 0.5)
-				r = Rect2(-18.0, -7.0, w + 36.0, h + 14.0)
-			"talk":
-				hc = Color(123.0 / 255.0, 227.0 / 255.0, 74.0 / 255.0, 0.7)
-			"plasmid":
-				hc = Color(1.0, 154.0 / 255.0, 46.0 / 255.0, 0.75)
-		# clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px), inset 1 px edge
-		var c := 10.0
-		var a := r.position
-		var e := r.end
-		var pts := PackedVector2Array([Vector2(a.x + c, a.y), Vector2(e.x, a.y), Vector2(e.x, e.y - c), Vector2(e.x - c, e.y), Vector2(a.x, e.y), Vector2(a.x, a.y + c), Vector2(a.x + c, a.y)])
-		draw_colored_polygon(pts.slice(0, 6), Color(6.0 / 255.0, 12.0 / 255.0, 18.0 / 255.0, 0.84))
-		draw_polyline(pts, hc, 1.0, true)
+		skin = s
+		key_box.skin = s
+		s.dress_prompt(self)
+		key_box.set_key(key_box.k, key_box.pad, key_box.fs)
+		queue_redraw()
+	func _draw() -> void:
+		skin.draw_prompt(self)
 
 
 # ---- the corner save icon (#saveIcon): a short green flash after a milestone save ----
@@ -1314,21 +1268,22 @@ func subtitle(e: Dictionary) -> void:
 		subs_box.remove_child(o)
 		o.queue_free()
 	var nm: String = e.get("name", "")
-	var row := _SubLine.new()
+	var row := SubLine.new()
+	row.skin = DialogSkin.active()
 	row.setup(nm if nm != "" else "UNIT-%02d" % int(e.get("num", 0)), String(e.get("text", "")), bool(e.get("speech", false)), nm != "")
 	subs_box.add_child(row)
 	row.hold = maxf(0.9, float(e.get("dur", 0.0)) + 0.5)
 
 
-class _SubLine extends Control:
+## One subtitle line. Its look is the DialogSkin it was made under (ui/dialog_skin.gd): the standard dark strip with its TRANSLATED tag, or the own look of the level in play
+class SubLine extends Control:
 	var who := ""
 	var txt := ""
 	var xl := false
 	var named := false
 	var hold := 1.0
 	var t := 0.0
-	const FS := 14
-	const SP := 1.12
+	var skin: DialogSkin = null
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1337,11 +1292,9 @@ class _SubLine extends Control:
 		txt = p_txt
 		xl = p_xl
 		named = p_named
-		var f := CrtTheme.font(&"monob")
-		var w := CrtTheme.text_w(f, who, FS, SP) + 8.0 + CrtTheme.text_w(f, txt, FS, SP)
-		if xl:
-			w += CrtTheme.text_w(f, "TRANSLATED", 9, 1.26) + 8.0 + 8.0
-		custom_minimum_size = Vector2(w + 24.0 + 3.0, roundf(FS * 1.3) + 6.0)
+		if skin == null:
+			skin = DialogSkin.standard()
+		custom_minimum_size = skin.sub_size(self)
 	func _process(dt: float) -> void:
 		t += dt
 		if t > hold:
@@ -1349,18 +1302,7 @@ class _SubLine extends Control:
 			if t > hold + 0.32:
 				queue_free()
 	func _draw() -> void:
-		var h := size.y
-		draw_rect(Rect2(0, 0, size.x, h), Color(6.0 / 255.0, 10.0 / 255.0, 16.0 / 255.0, 0.72))
-		draw_rect(Rect2(0, 0, 3, h), Color("7be34a") if named else Color("ff5a4a"))
-		var f := CrtTheme.font(&"monob")
-		var y := CrtTheme.baseline(f, FS, 0.0, h)
-		var x := CrtTheme.draw_text(self, f, 15.0, y, who, FS, Color("ff8f7a"), SP) + 8.0
-		if xl:
-			var tw := CrtTheme.text_w(f, "TRANSLATED", 9, 1.26)
-			draw_rect(Rect2(x, y - 11.0, tw + 8.0, 12.0), Color(123.0 / 255.0, 227.0 / 255.0, 74.0 / 255.0, 0.85))
-			CrtTheme.draw_text(self, f, x + 4.0, y - 2.0, "TRANSLATED", 9, Color("0b1408"), 1.26)
-			x += tw + 16.0
-		CrtTheme.draw_text(self, f, x, y, txt, FS, Color("cfeec0") if xl else Color("e6f2fb"), SP)
+		skin.draw_sub(self)
 
 
 # the power store and its live state: not ported yet, so empty hands for now (the branches below are the JS's, ready for it)
@@ -1628,22 +1570,21 @@ func money_gain(n: float) -> void:
 ## The near-interact prompt (#shophint). key: the button to show ("" none), text: what follows, cls: "", armor, closed, talk, plasmid, drop, drop dim. An empty text hides it.
 func hint(text: String, cls: String = "", key: String = "") -> void:
 	var pad := Inp.using_pad
-	var h := "%s|%s|%s|%s" % [text, cls, key, pad]
+	var sk := DialogSkin.active()      # (the level in play may have its own look for it: ui/dialog_skin.gd)
+	var h := "%s|%s|%s|%s|%s" % [text, cls, key, pad, sk.get_instance_id()]
 	if h == _hint_h:
 		return
 	_hint_h = h
 	hint_box.visible = text != "" and not _pip_hidden
 	if text == "":
 		return
+	hint_box.use(sk)
 	hint_box.cls = cls
 	hint_box.lab.text = text
 	hint_box.key_box.visible = key != ""
 	if key != "":
 		hint_box.key_box.set_key(key, pad)
-	var col := Color("e2edf5")
-	if cls.begins_with("drop"):
-		col = Color("8f9cab") if cls.contains("dim") else Color("e6eef6")
-	hint_box.lab.label_settings.font_color = col
+	hint_box.lab.label_settings.font_color = sk.prompt_color(cls)
 	hint_box.queue_redraw()
 	hint_box.reset_size()
 	_hint_place()

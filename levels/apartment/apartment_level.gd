@@ -17,9 +17,11 @@ class Cine:
 	var sleeping := false
 	var on: bool:
 		get:
-			return sleeping or (L.closet != null and L.closet.is_on()) or (L.wakeup != null and L.wakeup.on)
+			return sleeping or (L.opening != null and L.opening.on) or (L.closet != null and L.closet.is_on()) or (L.wakeup != null and L.wakeup.on)
 	var camera: View.Shot:
 		get:
+			if L.opening != null and L.opening.on:
+				return L.opening.camera
 			if L.wakeup != null and L.wakeup.on:
 				return L.wakeup.camera
 			if L.closet != null and L.closet.is_on():
@@ -27,7 +29,9 @@ class Cine:
 			return sleep_cam
 
 	func pose_player(an: Animator) -> void:
-		if L.wakeup != null and L.wakeup.on:
+		if L.opening != null and L.opening.on:
+			L.opening.pose_player(an)
+		elif L.wakeup != null and L.wakeup.on:
 			L.wakeup.pose_player(an)
 		elif L.closet != null and L.closet.is_on():
 			L.closet.pose_player(an)
@@ -38,6 +42,7 @@ var props: AptProps = null
 var closet: AptCloset = null
 var audio: AptAudio = null
 var wakeup: AptWakeup = null
+var opening: OpeningIntro = null
 var _time := 0.0
 var _sleep_t := 0.0
 var _saved := false
@@ -65,8 +70,10 @@ func build() -> void:
 	add_child(audio)
 	wakeup = AptWakeup.new(self)
 	add_child(wakeup)
+	opening = OpeningIntro.new(self)
+	add_child(opening)
 	for d: Dictionary in portals:      # JS active: () => !(wakeup && wakeup.on)
-		d["active"] = func() -> bool: return not wakeup.on
+		d["active"] = func() -> bool: return not wakeup.on and (opening == null or not opening.on)
 	actions.append(closet.action)
 	actions.append({"x": TV_SPOT.x, "z": TV_SPOT.y, "label": func() -> String: return "TURN OFF — TV" if props.tv_on else "TURN ON — TV",
 		"active": func(p: Player) -> bool: return not _busy() and U.hyp(p.x - TV_SPOT.x, p.z - TV_SPOT.y) < 1.0,
@@ -79,7 +86,7 @@ func build() -> void:
 
 
 func _busy() -> bool:
-	return closet.is_on() or cine.sleeping or wakeup.on
+	return closet.is_on() or cine.sleeping or wakeup.on or (opening != null and opening.on)
 
 
 func _click_sound() -> void:
@@ -95,6 +102,8 @@ func on_exit() -> void:
 	cine.sleeping = false
 	if wakeup != null:
 		wakeup.dispose()
+	if opening != null:
+		opening.dispose()
 
 
 func _start_sleep() -> void:
@@ -111,7 +120,8 @@ func _start_sleep() -> void:
 func tick(dt: float) -> void:
 	var P := Game.player
 	_time += dt
-	if P != null and not P.dead and P.y > H - 0.5:      # safety net: nobody stands up there
+	var op_on := opening != null and opening.on
+	if P != null and not P.dead and not op_on and P.y > H - 0.5:      # safety net: nobody stands up there
 		P.x = SPAWN.x
 		P.z = SPAWN.z
 		P.y = SPAWN.y
@@ -120,10 +130,16 @@ func tick(dt: float) -> void:
 		P.vz = 0.0
 		Game.rig.snap_to(P)
 	var rdt := dt if dt > 0.0 else get_process_delta_time()
-	if props != null and dt > 0.0:
+	if opening != null and opening.on:
+		opening.update(dt)
+	var hide_apt := opening != null and opening.hides_apartment()
+	if hide_apt:
+		if audio != null:
+			audio.mute_all()
+	elif props != null and dt > 0.0:
 		props.update(dt, _time, P)
 		audio.update(dt, P, props)
-	if closet != null:
+	if closet != null and not hide_apt:
 		closet.update_closet(rdt)
 	if wakeup != null:
 		wakeup.update(dt)

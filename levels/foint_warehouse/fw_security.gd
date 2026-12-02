@@ -81,6 +81,7 @@ func spawn(kind: String, at: Vector3, yaw: float, o: Dictionary = {}) -> Robot:
 		var hv: Dictionary = HEAVY[kind]
 		r.heavy = true
 		r.heavy_kind = hv.variant
+		Game.enemy_views.redress(r)      # (spawned as a FOINT UNIT a moment ago: a heavy still wears the old BREAKER art, RobotView)
 		r.visual_scale = hv.scale
 		r.max = hv.hp
 		r.hp = hv.hp

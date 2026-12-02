@@ -22,6 +22,7 @@ var dist := 0.0
 var clear_dist := 0.0
 var vert_k := 0.0
 var pos := Vector3.ZERO
+var diver := false          # he is under the water (2026-11-29): the lens goes under with him
 var look := Vector3.ZERO
 var auto_following := false
 var aim_w := 0.0
@@ -282,6 +283,8 @@ func update(dt: float, p: Player) -> void:
 	var dip := minf(0.3, p.land_impact * C.cam_land_dip) * clampf(p.land_t / (p.land_dur if p.land_dur > 0.0 else 0.44), 0.0, 1.0) if (p.grounded and p.land_t > 0.0) else 0.0     # small settle on landing
 	# swimming: the focus sits at the floating depth, a little higher and calm, and it stays at the surface while a plunge takes the body under
 	var foot_f := float(p.swim_s) - C.swim_float + 0.45 - 0.8 * p.swim_bob if (p.mode == &"swim" and p.swim_s != null) else p.y
+	if p.mode == &"swim" and p.under:      # under the water (2026-11-29): the focus goes down with him
+		foot_f = p.y - 0.25
 	# a jump does not move the view: the focus keeps the height you took off from. It follows you down at once, up only past the band that keeps the body in frame,
 	# and rises early for ground you are about to land on. Anything that lasts in the air (a jet) lets go of the hold after a moment.
 	var airborne := p.mode == &"normal" and not p.grounded
@@ -351,6 +354,7 @@ func update(dt: float, p: Player) -> void:
 		trail.clear()
 	if dt > 1e-3:
 		yaw_rate = U.damp(yaw_rate, U.wrap_angle(yaw - yaw_in) / dt, 12.0, dt)     # how fast the view is turning (the indoor boom looks ahead along it)
+	diver = p.mode == &"swim" and p.under
 	_place(dt, false)
 
 
@@ -702,7 +706,13 @@ func _place(dt: float, instant: bool) -> void:
 		pos = Vector3(hit.ox + hit.dx * d, oy + hit.dy * d, hit.oz + hit.dz * d)
 		i += 1
 	var wat: Variant = W.water.call(&"at", pos.x, pos.z) if W.water != null else null    # a world with water: the lens never goes under it (the boom shortens, like on a floor)
-	if wat != null and pos.y < float(wat) + 0.35:
+	if wat != null and diver:      # under with him (2026-11-29): the lens stays under the surface instead, the same way
+		if pos.y > float(wat) - 0.3:
+			if hit.dy > 1e-3:
+				d = clampf((float(wat) - 0.3 - oy) / hit.dy, 0.0, d)
+				pos = Vector3(hit.ox + hit.dx * d, oy + hit.dy * d, hit.oz + hit.dz * d)
+			pos.y = minf(pos.y, float(wat) - 0.3)
+	elif wat != null and pos.y < float(wat) + 0.35:
 		if hit.dy < -1e-3:
 			d = clampf((oy - float(wat) - 0.35) / -hit.dy, 0.0, d)
 			pos = Vector3(hit.ox + hit.dx * d, oy + hit.dy * d, hit.oz + hit.dz * d)

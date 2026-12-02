@@ -20,7 +20,7 @@ static var _fonts := {}
 static var _tools: Theme = null
 
 
-## A CSS font family + weight: vt323, raj500, raj600, raj700, orb700, orb800, sys (system-ui), sysb, mono (Consolas), monob.
+## A CSS font family + weight: vt323, raj500, raj600, raj700, orb700, orb800, sys (system-ui), sysb, mono (Consolas), monob; and fred400, fred500, fred600 for a level's soft skin.
 static func font(key: StringName) -> Font:
 	if _fonts.has(key):
 		return _fonts[key]
@@ -43,6 +43,11 @@ static func font(key: StringName) -> Font:
 			var v := FontVariation.new()
 			v.base_font = load(FONT_DIR + "Orbitron-Variable.ttf")
 			v.variation_opentype = {"wght": 700 if key == &"orb700" else 800}
+			f = v
+		&"fred400", &"fred500", &"fred600":      # Fredoka, round and soft: the Tenders' dialogue skin (ui/skins/dozing_skin.gd), nothing of PROG's own
+			var v := FontVariation.new()
+			v.base_font = load(FONT_DIR + "Fredoka-Variable.ttf")
+			v.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): int(String(key).substr(4))}      # (the tag as a number: this engine ignores the axis given by name)
 			f = v
 		&"sys", &"sysb":
 			var s := SystemFont.new()

@@ -48,7 +48,7 @@ const TICKS = 'The MOSSBACK TICKS: tiny six-legged tick-folk, each the size of a
   + 'High, thin, nasal and WHINY voices, needy, fussy and possessive, always complaining, always a little afraid. Pronunciation: FOINT is a made-up name said FOYNT.';
 const SPECIES = { E: MOTHS, A: MOTHS, B: MOTHS, K: MOTHS, W: MOTHS, C: BOWLS, H: BOWLS, F: BOWLS, J: BOWLS, M: TICKS, X: TICKS, Y: TICKS, N: TICKS };
 const CHAR = {
-  T: 'The Ticket Man: a scrawny, stooped old train conductor from the ruins under the city. A dopey, dim, deep and goofy voice, slow and a bit thick, the words a little slurred, now panicking hard.',
+  T: 'The Ticket Man: a scrawny, stooped old tortoise train conductor from the ruins under the city. An EXTRA dopey, goofy, dimwitted, thick-tongued cartoon oaf voice — deepish-goofy, dumb, slightly slurred and goofy-nasal like a dimwit cartoon sidekick completely losing his mind in a panic. Keep each line brisk and urgent, never dragging.',
   E: 'The Lampmoth elder: the oldest of them, a big grey furry moth with droopy antennae. Deep, slow, kindly and very dreamy, a little wheezy, never in a hurry.',
   A: 'A Lampmoth mother: gentle, reverent and hushed, like someone speaking in church.',
   B: 'A Lampmoth father: cheerful, slow and proud of things that are not impressive.',
@@ -82,30 +82,38 @@ const SCENE = {
   ship: 'In a moonlit swamp a big tired man stands alone at a small crashed ship, half buried in mud, picked apart. He talks to himself, low and quiet.',
 };
 const TAKE_NOTE = {
-  crash: 'Prog\'s first three lines are only sounds: groans and grunts of pain as he pushes himself up out of the mud, then a quiet, confused "huh". The Ticket Man\'s lines get more and more desperate. '
-    + 'His last line is a tiny, surprised "oh" as he is shot. Prog\'s last line is one long, tired sigh and nothing else.',
+  crash: 'Keep every single line BRISK, PUNCHY and TIGHT — no drawn-out pauses inside a line. '
+    + 'CRITICAL FOR PROG: speak sharply, loudly, gruffly and dryly — NEVER breathy, NEVER whispered, NEVER slow, NO panting or sensual groaning. His first two lines are very brief gruff grunts (under a second), then a flat "Huh?", then firm clipped speech during a sudden scuffle, then a short dry annoyed sigh at the end. '
+    + 'CRITICAL FOR TICKET MAN: make him sound hilariously dopey, dumb and goofy — a thick-headed goofy cartoon dimwit freaking out fast, ending in a tiny dumb surprised "oh" when the gun goes off.',
 };
 
-// Lines with no words for Whisper to time (groans): where they sit in their take, in seconds. Tied to the take as recorded on 2026-11-28 (F:/prog-godot-cache/swamp-voice/crash.wav):
-// delete these if that take is voiced again. (Whisper heard the groans as "Oh no" and the cutter gave them to the Ticket Man; the third is the one it hears as "Huh".)
+// Hand-verified cut spans (in seconds) for the 2026-11-29 crash take (F:/prog-godot-cache/swamp-voice/crash.wav); delete if re-voiced.
 const CUT_AT = {
-  p_crash_01: [0.2, 3.15],
-  p_crash_02: [4.5, 5.2],
-  p_crash_03: [6.25, 6.65],
+  p_crash_01: [0.20, 1.15],
+  p_crash_02: [4.85, 6.00],
+  p_crash_03: [7.05, 7.75],
+  t_crash_01: [8.40, 13.00],
+  t_crash_02: [16.45, 21.70],
+  t_crash_03: [24.95, 28.30],
+  p_crash_04: [28.90, 31.60],
+  t_crash_04: [31.95, 34.90],
+  p_crash_05: [35.30, 36.05],
+  t_crash_05: [36.45, 36.90],
+  p_crash_06: [37.95, 38.75],
 };
 const LINES = [
   // ---- the crash
-  ['p_crash_01', 'P', 'crash', '[groaning in pain] Nnngh... [grunts] ...ugh.'],
-  ['p_crash_02', 'P', 'crash', '[a long strained grunt, pushing himself up] Hhrrnngh...'],
-  ['p_crash_03', 'P', 'crash', '[quiet, confused] ...Huh?'],
-  ['t_crash_01', 'T', 'crash', '[panicking, breathless] Oh no. Oh no no no no. We\'re so fucked, man. We are SO fucked!'],
-  ['t_crash_02', 'T', 'crash', '[frantic] Where ARE we?! The trees are glowing, man! Trees don\'t DO that!'],
-  ['t_crash_03', 'T', 'crash', '[desperate, lunging] I need your fucking gun, man. I need your fucking gun!'],
-  ['p_crash_04', 'P', 'crash', '[calm, low, holding on] Easy. Hey. We can work together.'],
-  ['t_crash_04', 'T', 'crash', '[straining, yanking] Gimme the gun! Gimme the fucking gun, man!'],
-  ['p_crash_05', 'P', 'crash', '[grunting, through his teeth] Let. Go.'],
-  ['t_crash_05', 'T', 'crash', '[small, surprised] ...oh.'],
-  ['p_crash_06', 'P', 'crash', '[a long, tired sigh]', '(sighs)'],
+  ['p_crash_01', 'P', 'crash', '[brief, sharp, gruff grunt of pain, under one second] Ugh!'],
+  ['p_crash_02', 'P', 'crash', '[short, dry effort grunt pushing off the ground] Hmph.'],
+  ['p_crash_03', 'P', 'crash', '[flat, dry, deadpan] Huh?'],
+  ['t_crash_01', 'T', 'crash', '[extra dopey, goofy, fast dimwit panic] Oh no! Oh no no no, we\'re so fucked, man! We are SO fucked!'],
+  ['t_crash_02', 'T', 'crash', '[dopey, goofy, bewildered, fast] Where ARE we?! The trees are glowin\', man! Trees don\'t DO that!'],
+  ['t_crash_03', 'T', 'crash', '[dopey, goofy, frantic, lunging] I need your fucking gun, man! I need your fucking gun!'],
+  ['p_crash_04', 'P', 'crash', '[firm, gruff, brisk, NO whispering or panting] Hey. Easy! We can work together.'],
+  ['t_crash_04', 'T', 'crash', '[dopey, goofy, straining and yanking] Gimme the gun! Gimme the fucking gun, man!'],
+  ['p_crash_05', 'P', 'crash', '[sharp, gruff, loud bark, fast, NO panting] Let go!'],
+  ['t_crash_05', 'T', 'crash', '[tiny, dumb, dopey surprised squeak] ...oh.'],
+  ['p_crash_06', 'P', 'crash', '[one short, dry, annoyed sigh]', '(sighs)'],
   // ---- the elder
   ['e_meet_01', 'E', 'elder', '[softly, dreamy] Oh. Oh, look. A big one. [gently] Hello, big one. Mind the bright. It\'s very important.'],
   ['p_meet_01', 'P', 'elder', '[low, flat] What dimension is this?'],
@@ -189,11 +197,12 @@ fs.mkdirSync(SCRATCH, { recursive: true });
 const manifest = { takes: [] };
 let asked = 0;
 for (const take of TAKES) {
+  if (only && !only.includes(take)) continue;
   const lines = LINES.filter((L) => L[2] === take);
   const raw = path.join(SCRATCH, take + '.wav');
   manifest.takes.push({ take, wav: raw, lines: lines.map(([id, , , tts]) => ({ id, text: tts, out: path.join(OUT, id + '.wav'), ...(CUT_AT[id] ? { at: CUT_AT[id] } : {}) })) });
-  if (!force && !(only && only.includes(take)) && fs.existsSync(raw)) continue;
-  if ((only && !only.includes(take)) || args.includes('--cut-only')) continue;
+  if (!force && !only && fs.existsSync(raw)) continue;
+  if (args.includes('--cut-only')) continue;
   const whos = [...new Set(lines.map((L) => L[1]))];
   if (whos.length > 2) throw new Error('take ' + take + ' has more than two speakers');
   const two = whos.length === 2;

@@ -5,6 +5,8 @@ extends RefCounted
 const LIST: Array = [
 	["mawmother-entrance", "Meat Spire: you walk into the Mawmother arena, a tendril flings you across it, you rise and she screams"],
 	["apartment-wakeup", "Prog's apartment: the phone wakes him, the Boss says Tommy is MIA, he gears up from the closet and leaves for the hub"],
+	["opening-intro", "New Game opening Part 1: rainy FOINT bus stop (Owner & Klorky's Schleedknack), bus ride, grimy lobby, 8-floor elevator chaos, bed collapse (X skips)"],
+	["opening-full", "Full New Game opening: Part 1 (opening-intro) seamlessly chained into Part 2 (apartment-wakeup) -> hub (X skips each part)"],
 	["emotion-closeup", "Face close-up flipbook: shock, rage, collapse, sobbing (X / click skips)"],
 	["intro", "Opening: the SHIT HOUSE logo on a green CRT (the one that plays on load)"],
 	["notice", "The developer note shown after the opening logo (press any button to close it)"],
@@ -66,6 +68,17 @@ static func play(name_: String) -> String:
 				return "This one is Prog's cutscene: pick Prog at the character select first."
 			if not w.play():
 				return "It is already playing (or something else has the screen)."
+		"opening-intro", "opening-full":
+			await _in_level("apartment", true)
+			var op: Variant = Game.level.get(&"opening") if Game.level != null else null
+			if op == null:
+				return "This cutscene only exists in Prog's apartment."
+			if _busy():
+				return "A cutscene is already playing."
+			var lc: Variant = Game.level.get(&"cine")
+			if lc != null and lc.on:
+				return "This level is playing its own cutscene (wait for it to end)."
+			op.play(name_ == "opening-full")
 		"emotion-closeup":
 			var o := EmotionCloseup.new()
 			_frozen(o)

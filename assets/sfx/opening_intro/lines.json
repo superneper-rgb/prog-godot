@@ -1,0 +1,152 @@
+{
+ "o1": {
+  "spk": "owner",
+  "text": "I lend you my schleedknack. My personal schleedknack. And this is how you return it?",
+  "dur": 5.92,
+  "env": "adkjgiinpmmiidcdkpgfikgccddddgipkkgefddcccaaaaaaaaaaaaaaaaahhpmndaajuqzwrfaaaemhonecccacgpqrjfdccedcaaaaaaaaaaaafohkrmcdifdhquolgphekdaaetxtpnhmgaaa"
+ },
+ "k1": {
+  "spk": "klorky",
+  "text": "What? I put batteries in it.",
+  "dur": 2.18,
+  "env": "aaewvxyvsniedaaaaaaaaejagfvlaagqtrttqknnmojgfdkmjpopaaa"
+ },
+ "o2": {
+  "spk": "owner",
+  "text": "These cheap fucking GOINT batteries!",
+  "dur": 3.26,
+  "env": "aaaaaaatttlgcaaaacemztkaaaaaaaaaovwjaacjrjgccaaaamxsunhaaaaajuroprrrmqsjdcaaaaaaaa"
+ },
+ "k2": {
+  "spk": "klorky",
+  "text": "They fit, don't they?",
+  "dur": 1.48,
+  "env": "acuqidaaaaaisuusgaaaahtppmcapooruiaaa"
+ },
+ "o3": {
+  "spk": "owner",
+  "text": "A turd floats in water. Doesn't MAKE IT A BOAT!",
+  "dur": 3.85,
+  "env": "aaeeaaaealnonjdaaaaaadfjqlfaaaaehdecceghiomgaaaaaaaaaaaaaaaaaaaaxsvjdqsghgorrcagsjtdcaaivwxrgaaaa"
+ },
+ "k3": {
+  "spk": "klorky",
+  "text": "You know what your problem is? You gotta make somebody feel small. I did you a favor.",
+  "dur": 4.94,
+  "env": "aaeidqpinqgahxqtsaaadpvvwejkhjprgeaaaaachhamvqsgjrjdgffjvhflkdaaciideeeefljjjoruxwxqgcaaaaaaacncaeshaeioueaaaaqrrqfhecdeaaaa"
+ },
+ "o4": {
+  "spk": "owner",
+  "text": "A favor? It's fucking shorkling now!",
+  "dur": 3.62,
+  "env": "aaaowcaaaaqrsruwkcturldaaaaaaaaaaaaaaaadzjaaaaapxuhacqrdccccaahyzzwmaaeitsnddptrnkkjiedaaaa"
+ },
+ "k4": {
+  "spk": "klorky",
+  "text": "It was doing that when you gave it to me.",
+  "dur": 2.04,
+  "env": "aemddiedaaagvnmuvnhlmkfaagdcjfaacskrnfamfaeasieeaaa"
+ },
+ "o5": {
+  "spk": "owner",
+  "text": "Through the VENT, Klorky!",
+  "dur": 1.88,
+  "env": "aaaaaaadiwqrjutcaaalvutriaaaafhsvvuvocahwykdcaa"
+ },
+ "k5": {
+  "spk": "klorky",
+  "text": "Yeah, well, I bet this guy thinks you're a fucking asshole too!",
+  "dur": 3.03,
+  "env": "aaaeeedeecaaaacefpndaankcaamzmccajnkaadifacdjocaaaofachgkikkacgsjdaccvwsgaaa"
+ },
+ "o6": {
+  "spk": "owner",
+  "text": "Oh yeah? Aye! AYE! ASSHOLE, HUH? You think I'm some kind of—some kind of ORIFICE FOR A SHIT MACHINE, HUH?",
+  "dur": 8.28,
+  "env": "aaaaaaccccaaaccddddeedcaaaaaaaaaaaaacayusqeaaaaaaaaaaaaactvtqfaaaaaaaaaaaartutogccaryqkeaccquvulcaaaaaaaaaaafwaargagrldaamtdadjqrlkpeaaaaamsdafqthshaaaaacxzzzzzpfaaasweaaaemqlccccccdqwdaakncccdlssnojprtvugaa"
+ },
+ "k6": {
+  "spk": "klorky",
+  "text": "Aye, leave the schleedknack!",
+  "dur": 2.24,
+  "env": "aavurppolfaaaaaacgpzpnjcakvgeffeaggtlhifdfmttolhdcaafaaa"
+ },
+ "f3_a": {
+  "spk": "heavy",
+  "text": "I'm telling you, you fucked my wife in my dream!",
+  "dur": 3.95,
+  "env": "aajovxgecaaeerxpllmeecilgcaaaaaaeepriaaaaaaaazpkaaajdjlgkkhemphlloeaapqeeiilfcaacehsvqstnifecaacaaa"
+ },
+ "f3_b": {
+  "spk": "wild",
+  "text": "Dude, we have the same cock!",
+  "dur": 2.29,
+  "env": "aerwuvidccaaaaaelpkfegmtoccdvkhihhnmqspladcclzxtnfaaadcaaa"
+ },
+ "f7_a": {
+  "spk": "heavy",
+  "text": "Watch where you're fuckin' clicking, jar-boy!",
+  "dur": 3.68,
+  "env": "aaejuzussmaaddeeopoogdlpmaaaaaacyqlaacsnhgaacdaachpujaafjgddaaaaaachzqllzwtidacmhjjjmjljfcaa"
+ },
+ "f7_b": {
+  "spk": "wild",
+  "text": "Hey! Hold the door, my fuckin' knee—!",
+  "dur": 3.17,
+  "env": "aaamquzqlefcaaaaaezznladzeaawokqporklaaaaeqhaaaaaaaqogaaafgcdcccccccccaaacaacaaa"
+ },
+ "f15_a": {
+  "spk": "wild",
+  "text": "Get your grey fuckin' hands off me, you bastards!",
+  "dur": 4.11,
+  "env": "aaccyocaaaaaaaaaaaaaaaczgaadjyocaaejnondcaaaezmaamkiihfegjiffuroeaaeeaacwicaaaaaalsmkqngacchnghicaaaaaa"
+ },
+ "f15_b": {
+  "spk": "heavy",
+  "text": "Evenin', neighbor.",
+  "dur": 1.04,
+  "env": "acnmmpihjpnkjkjkihfaaljgaa"
+ },
+ "f22_a": {
+  "spk": "heavy",
+  "text": "Get back here, you two-legged doorway! I'll weld your ass shut!",
+  "dur": 5.61,
+  "env": "aaadrokhaaaaaagprplfaaaaqtmlffhfaaaaaafgjhaaaacajqigedccejmiahhccaaaaineghkjgdceinlhhgeeaaaaaejwpfegecadvlnlhdccmtieoplhhgccaccccdxkkfcaacaaa"
+ },
+ "f26_a": {
+  "spk": "heavy",
+  "text": "Alright man, have a good night!",
+  "dur": 1.41,
+  "env": "aacdffihffeggedccdedcadafgcegfdddaaa"
+ },
+ "f11_a": {
+  "spk": "shrill",
+  "text": "Give me the little bastard, he ate my keys!",
+  "dur": 3.3,
+  "env": "acosrndaaaglnlcjjhilolmujcaaalqllpjccalqqogfaaaamiepspreaaprseaacksqkkhigeccccaaaaa"
+ },
+ "f11_b": {
+  "spk": "manic",
+  "text": "Ha-haaa! Pull harder, my ribs are popping!",
+  "dur": 3.5,
+  "env": "aaahzpacwjaxpadztcatvharzpaaaaaaawslrnfhwsvuuyipolmdcdamulgddgrrmccjrpeaemzrulagqkfigcaa"
+ },
+ "f19_a": {
+  "spk": "manic",
+  "text": "Shit! Shit! It's ovulating on the carpet!",
+  "dur": 2.72,
+  "env": "aaaagliiqyjiaacaaaadghqvmjdfadciqansutadoklnqkndlpelgcesrilaakigaaaa"
+ },
+ "f22_b": {
+  "spk": "shrill",
+  "text": "Somebody call maintenance, the floor's breathing!",
+  "dur": 2.7,
+  "env": "aaaaaccjwqaqmlaacoooqaakjicaacigccaaaaariaahruusicaagoqpjfamnifhiaaa"
+ },
+ "f25_a": {
+  "spk": "manic",
+  "text": "Stop biting my bun, you CRT piece of shit!",
+  "dur": 2.88,
+  "env": "aaaacaaaqokcaaeqigiegjnjhccrnjihgaaaafecaacdeluogddgdacccadjdcdcdohaaaaa"
+ }
+}

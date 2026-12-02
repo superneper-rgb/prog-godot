@@ -56,6 +56,21 @@ var jet_fuel := 0.0           # jetpack seconds of thrust per airtime (0 = not e
 var jet_boost := 4.5
 var jet_accel := 62.0
 var jet_max_rise := 7.5
+## THE DOZING HILLS (2026-11-30): Tommy's cap glide and its hover. Off unless a level turns the glide on (glide_speed > 0).
+## The glide has weight (the user, 2026-11-30: like gliding with Clank in Ratchet & Clank): it keeps the speed and heading he had, sags as the propeller catches him,
+## turns slowly on a bank and sinks firmly (player.gd, the glide's three parts). The cap-spin dash that was here is gone (the user, the same day).
+var glide_speed := 0.0        # m/s along the ground the glide settles to (0 = no glide): hold jump through the double jump, or press it again falling after one
+var glide_min := 3.0          # the least it carries him at (a glide from a standing jump, or one that ran into a wall)
+var glide_accel := 3.0        # m/s^2 the speed he took off with builds to glide_speed ...
+var glide_brake := 5.0        # ... and comes down to it, or to the flare's
+var glide_flare := 0.4        # the stick pulled straight back takes this much off the speed while he comes round
+var glide_turn := 1.7         # rad/s: the fastest the stick turns the glide's heading (was 10 m/s^2 on the velocity itself)
+var glide_bank_k := 4.5       # how quickly the turn builds and dies away (1/s): the bank you see
+var glide_fall := 3.3         # the steady sink (was 2.6: floaty)
+var glide_sag := 2.6          # as the propeller catches him he sinks this much faster ...
+var glide_bite := 0.3         # ... dying away over this long (s)
+var glide_catch := 6.0        # how quickly a fall becomes the sink (1/s)
+var hover_vel := 5.2          # the hover: once per airtime, a fresh press of jump while gliding lifts him this fast
 var pole_swing := 0           # 1 = hands grab horizontal poles in world.poles (a level turns it on)
 var pole_accel := 9.0
 var pole_kick := 8.0
@@ -120,6 +135,21 @@ var swim_drag := 2.4
 var swim_turn_k := 6.0
 var swim_float := 1.35
 var swim_hop := 4.2
+# under the water (2026-11-29: player.gd _under_step)
+var dive_room := 2.4          # the water has to be this deep to go under
+var dive_v := 3.6             # the duck-dive's push down
+var under_speed := 2.9        # swimming along the camera
+var under_sprint := 4.3       # sprint held
+var under_rise := 2.6         # jump / crouch held: straight up / down
+var under_buoy := 0.35        # left alone he drifts up this fast
+var under_accel := 2.8        # how quickly the water gives you the speed you ask for
+var under_drag := 1.1         # ... and lets you glide when you stop asking
+var kick_v := 3.8             # sprint pressed: a kick, this much surge
+var kick_cd := 0.7
+var breath := 25.0            # seconds of air under the water
+var breath_back := 3.0        # seconds to get all of it back at the surface
+var wade_drag := 0.42          # wading chest deep: run speed x (1 - this)
+var drown_dmg := 9.0          # a second, once the air is gone
 
 # --- camera ---
 var fov := 62.0

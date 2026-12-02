@@ -1,0 +1,8 @@
+{
+  "note": "Made 2026-11-30 for swimming under the water (fx/underwater.gd). ElevenLabs sound effects (node tools/apis.mjs eleven sfx, decoded by tools/underfoint_audio/decode.mjs); the gasp is Prog's own voice, Gemini TTS (voice Algenib).",
+  "effects": [
+    {"id": "under_amb", "provider": "ElevenLabs", "seconds": 12, "influence": 0.5, "loop": true, "usedBy": "fx/underwater.gd (the sound round you under the water)", "prompt": "Underwater ambience in a dark murky swamp lake at night, heard from below the surface: deep muffled low rumble, slow distant bubbles, faint water movement, calm and eerie, seamless loop. No music, no voice."},
+    {"id": "bubbles", "provider": "ElevenLabs", "seconds": 1.5, "influence": 0.55, "usedBy": "fx/underwater.gd (a breath let out, a kick, going under)", "prompt": "A person under water letting out a short breath: a burst of bubbles rushing up, gurgling, muffled, close up. Single burst. No music."},
+    {"id": "gasp", "provider": "Gemini 3.1 Flash TTS", "voice": "Algenib", "usedBy": "fx/underwater.gd (breaking the surface short of air)", "line": "[gasps for air, desperately] Hhaah! [coughing] Hh... hah...", "style": "Prog, a tough young man, bursting up through the surface of a black swamp lake after holding his breath far too long underwater; a big ragged gasp for air, then coughing up water, catching his breath. Not words, just breathing sounds."}
+  ]
+}

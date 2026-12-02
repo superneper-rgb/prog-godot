@@ -4,15 +4,15 @@ extends RefCounted
 
 const DIR := "res://assets/sfx/swamp/"
 const LINES := {
-	"p_crash_01": ["PROG", "Nnngh... ...ugh."],
-	"p_crash_02": ["PROG", "Hhrrnngh..."],
-	"p_crash_03": ["PROG", "...Huh?"],
-	"t_crash_01": ["TICKET MAN", "Oh no. Oh no no no no. We're so fucked, man. We are SO fucked!"],
-	"t_crash_02": ["TICKET MAN", "Where ARE we?! The trees are glowing, man! Trees don't DO that!"],
-	"t_crash_03": ["TICKET MAN", "I need your fucking gun, man. I need your fucking gun!"],
-	"p_crash_04": ["PROG", "Easy. Hey. We can work together."],
+	"p_crash_01": ["PROG", "Ugh!"],
+	"p_crash_02": ["PROG", "Hmph."],
+	"p_crash_03": ["PROG", "Huh?"],
+	"t_crash_01": ["TICKET MAN", "Oh no! Oh no no no, we're so fucked, man! We are SO fucked!"],
+	"t_crash_02": ["TICKET MAN", "Where ARE we?! The trees are glowin', man! Trees don't DO that!"],
+	"t_crash_03": ["TICKET MAN", "I need your fucking gun, man! I need your fucking gun!"],
+	"p_crash_04": ["PROG", "Hey. Easy! We can work together."],
 	"t_crash_04": ["TICKET MAN", "Gimme the gun! Gimme the fucking gun, man!"],
-	"p_crash_05": ["PROG", "Let. Go."],
+	"p_crash_05": ["PROG", "Let go!"],
 	"t_crash_05": ["TICKET MAN", "...oh."],
 	"p_crash_06": ["PROG", "(sighs)"],
 	"e_meet_01": ["LAMPMOTH ELDER", "Oh. Oh, look. A big one. Hello, big one. Mind the bright. It's very important."],

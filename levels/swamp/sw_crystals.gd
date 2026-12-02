@@ -3,22 +3,32 @@ extends Node3D
 ## The swamp's DORBATELEPHINIUM (levels/swamp/swamp_level.gd): ore you break, crystals you pick up, the count the villages trade for.
 ## An ore is a lump of dark slate with magenta crystal growing out of it and a small magenta light. It is a combat Target that cannot be hurt (data.impervious): every bullet, blast
 ## or punch that lands is counted by on_hit, it shakes and sheds glittering chips, and at HP it bursts and throws out one big crystal. A crystal bobs and turns where it lands (on the
-## water it floats), is pulled in when you come close and taken when you touch it. The Briar Dervish drops one the same way (drop()).
+## water it floats), is pulled in when you come close and taken when you touch it. A Crystal-back spills the ones off its back the same way (drop()).
 ## Saves: story flags swOre_<id> (broken) and swCry_<id> (picked up). A crystal knocked out and not taken is lying there again next time. The count is the crystals taken minus what
 ## the villages were paid (swPaid_<village>, SwampLevel.PRICES).
 ## Magenta is the crystals' alone in this level: nothing else glows that colour.
+## DEPOSITS (2026-11-29, with the swamp grown to Tabora's size): an ore can hold several crystals (ORES' fifth column). A big one is bigger, takes more breaking, throws its crystals out
+## in a fountain, and a glow stands over it in the mist (sw_beacon.gdshader) so you can pick it out from far off. Its crystals are <id>, <id>_2, <id>_3... Taking them in a run lifts
+## the chime a step each time. When a site's last guard dies, its deposit rings and swells (site_clear).
 
 const HP := 70.0                 # a pistol clip, a few shotgun blasts, or a punch combo and a bit
 const MAGENTA := Color(1.0, 0.24, 0.78)
-const PULL_R := 4.0
-const TAKE_R := 1.25
+const PULL_R := 6.5             # (4 until 2026-11-29: a fountain of five spreads wide, and walking round collecting each felt like chores)
+const TAKE_R := 1.35
+const HP_MORE := 32.0           # each crystal past the first adds this much breaking
+const CHAIN_T := 1.4            # taken within this of the last: the chime goes a step up
 
 class Ore:
 	var id := ""
+	var n := 1                     # crystals in it
+	var size := 1.0
+	var beacon: MeshInstance3D
+	var pulse := 0.0
 	var pos := Vector3.ZERO
 	var root: Node3D
 	var target: Target
 	var light: OmniLight3D
+	var solid: World.Solid          # what stops you walking through it: gone when it breaks
 	var dmg := 0.0
 	var shake := 0.0
 	var broken := false
@@ -33,6 +43,7 @@ class Crystal:
 	var t := 0.0
 	var taken := false
 	var rest_y := 0.0
+	var pull := 0.0
 
 var lv: SwampLevel
 var ores: Array[Ore] = []
@@ -45,6 +56,10 @@ var _glow_mat: ShaderMaterial
 var _rock_mat: ShaderMaterial
 var _chips: GPUParticles3D
 var _rng := RandomNumberGenerator.new()
+var _beacon_mat: ShaderMaterial
+var _beacon_mesh: QuadMesh
+var _chain := 0
+var _chain_t := 0.0
 
 
 func _init(level: SwampLevel) -> void:
@@ -59,13 +74,60 @@ func build(list: Array) -> void:
 	add_child(_chips)
 	hud = SwCounter.new()
 	add_child(hud)
+	_beacon_mat = lv.shader_mat("res://levels/swamp/sw_beacon.gdshader", {})
+	_beacon_mesh = QuadMesh.new()
+	_beacon_mesh.size = Vector2(1.0, 1.0)
+	_beacon_mesh.center_offset = Vector3(0.0, 0.5, 0.0)
 	for d: Array in list:
-		_ore(String(d[0]), Vector3(d[1], d[2], d[3]))
+		_ore(String(d[0]), Vector3(d[1], d[2], d[3]), int(d[4]) if d.size() > 4 else 1)
 	hud.set_count(count(), false)
 
 
 static func flag(k: String) -> bool:
 	return Game.story_get(k)
+
+
+## the crystals an ore holds: its own id, then <id>_2, <id>_3...
+static func ids_of(id: String, n: int) -> Array[String]:
+	var out: Array[String] = [id]
+	for k in range(2, n + 1):
+		out.append("%s_%d" % [id, k])
+	return out
+
+
+## every crystal of this ore (or of this one dropped crystal) is taken
+func all_taken(id: String) -> bool:
+	for o: Ore in ores:
+		if o.id == id:
+			for c: String in ids_of(id, o.n):
+				if not flag("swCry_" + c):
+					return false
+			return true
+	return flag("swCry_" + id)
+
+
+## one of these ores has been hit (a site wakes when you start on its deposit)
+func struck(ids: Array) -> bool:
+	for o: Ore in ores:
+		if o.dmg > 0.0 and ids.has(o.id):
+			return true
+	return false
+
+
+## a site's last guard is down: its deposits ring and swell
+func site_clear(ids: Array, at: Vector3) -> void:
+	var any := false
+	for o: Ore in ores:
+		if not ids.has(o.id) or o.broken or o.root == null:
+			continue
+		any = true
+		o.pulse = 1.0
+		_burst(o.pos + Vector3(0.0, 1.0 * o.size, 0.0), 40)
+		Game.sfx.play_at("chime", o.pos.x, o.pos.y + 1.0, o.pos.z, {"range": 60.0, "gain": 0.9})
+		if Game.fx != null:
+			Game.fx.ripple(o.pos.x, maxf(o.pos.y, SwGround.WATER_Y), o.pos.z, 5.0 * o.size, 1.2, 0.35)
+	if not any:
+		Game.sfx.play_at("chime", at.x, at.y + 1.0, at.z, {"range": 60.0, "gain": 0.6})
 
 
 ## crystals in hand: taken minus paid
@@ -113,7 +175,7 @@ func _chip_particles() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.amount = 64
 	p.lifetime = 0.9
-	p.one_shot = false
+	p.one_shot = true      # (2026-11-29: it was false, so after any hit or break it went on spraying chips for ever)
 	p.emitting = false
 	p.explosiveness = 1.0
 	p.local_coords = false
@@ -155,41 +217,68 @@ func _burst(at: Vector3, n: int) -> void:
 
 # ---- ore ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-func _ore(id: String, at: Vector3) -> void:
+func _ore(id: String, at: Vector3, n: int = 1) -> void:
 	var o := Ore.new()
 	o.id = id
+	o.n = maxi(1, n)
+	o.size = minf(2.4, 1.0 + 0.3 * (o.n - 1))
 	var gy := lv.ground.ground_y(at.x, at.z)
 	o.pos = Vector3(at.x, maxf(gy, at.y) if at.y > -50.0 else gy, at.z)
 	ores.append(o)
 	if flag("swOre_" + id):
 		o.broken = true
-		if not flag("swCry_" + id):
-			_spawn(id, o.pos + Vector3.UP * 0.6, Vector3.ZERO)
+		var k := 0
+		for c: String in ids_of(id, o.n):      # (broken last time and not all picked up: they lie round it)
+			if not flag("swCry_" + c):
+				var a := TAU * k / o.n
+				_spawn(c, o.pos + Vector3(sin(a) * 1.4 * o.size, 0.6, cos(a) * 1.4 * o.size), Vector3.ZERO)
+			k += 1
 		return
 	o.root = Node3D.new()
 	o.root.name = "Ore_" + id
 	o.root.position = o.pos
 	o.root.rotation.y = _rng.randf() * TAU
 	add_child(o.root)
+	var body := Node3D.new()      # (scaled with the deposit's size; the light and the glow are not)
+	body.scale = Vector3.ONE * o.size
+	o.root.add_child(body)
 	var rk := MeshInstance3D.new()
 	rk.mesh = _rock_mesh
 	rk.material_override = _rock_mat
 	rk.position.y = 0.15
-	o.root.add_child(rk)
+	body.add_child(rk)
 	var sp := MeshInstance3D.new()
 	sp.mesh = _spike_mesh
 	sp.material_override = _glow_mat
 	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	o.root.add_child(sp)
+	body.add_child(sp)
+	for k in mini(o.n - 1, 4):      # a big one: more clusters breaking out round the first
+		var a := TAU * k / maxf(1.0, mini(o.n - 1, 4)) + 0.6
+		var sp2 := MeshInstance3D.new()
+		sp2.mesh = _spike_mesh
+		sp2.material_override = _glow_mat
+		sp2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp2.transform = Transform3D(Basis(Vector3(cos(a), 0.0, -sin(a)), 0.55) * Basis(Vector3.UP, a * 2.0).scaled(Vector3.ONE * 0.7), Vector3(sin(a) * 0.55, 0.05, cos(a) * 0.55))
+		body.add_child(sp2)
 	o.light = OmniLight3D.new()
-	o.light.position = Vector3(0.0, 1.1, 0.0)
+	o.light.position = Vector3(0.0, 1.1 * o.size, 0.0)
 	o.light.light_color = MAGENTA
-	o.light.light_energy = 1.6
-	o.light.omni_range = 5.5
+	o.light.light_energy = 1.6 + 0.3 * (o.n - 1)
+	o.light.omni_range = 5.5 * sqrt(o.size)
 	o.light.omni_attenuation = 1.4
 	o.root.add_child(o.light)
-	lv.world.add({"kind": "disc", "cx": o.pos.x, "cz": o.pos.z, "r": 0.85, "bottom": o.pos.y - 1.0, "top": o.pos.y + 0.9, "tag": "wall"})
-	var tgt := Target.new(7100 + ores.size(), o.pos.x, o.pos.z, o.pos.y, {"r": 1.0, "h": 1.5, "max": HP, "hp": HP})
+	if o.n >= 3:
+		o.beacon = MeshInstance3D.new()
+		o.beacon.mesh = _beacon_mesh
+		o.beacon.material_override = _beacon_mat.duplicate()
+		o.beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		o.beacon.extra_cull_margin = 4.0
+		o.beacon.scale = Vector3(2.2 + 0.4 * o.n, 14.0 + 2.0 * o.n, 1.0)
+		o.beacon.position.y = 0.4
+		o.root.add_child(o.beacon)
+	o.solid = lv.world.add({"kind": "disc", "cx": o.pos.x, "cz": o.pos.z, "r": 0.85 * o.size, "bottom": o.pos.y - 1.0, "top": o.pos.y + 0.9 * o.size, "tag": "wall"})
+	var hp := HP + HP_MORE * (o.n - 1)
+	var tgt := Target.new(7100 + ores.size(), o.pos.x, o.pos.z, o.pos.y, {"r": 1.0 * o.size, "h": 1.5 * o.size, "max": hp, "hp": hp})
 	tgt.data["impervious"] = true
 	tgt.data["on_hit"] = func(_pt: Variant, _from: Variant, amt: float) -> void:
 		_hit(o, amt)
@@ -203,7 +292,7 @@ func _hit(o: Ore, amt: float) -> void:
 	o.shake = 1.0
 	_burst(o.pos + Vector3(0.0, 0.9, 0.0), 10)
 	Game.sfx.play_at("boltHit", o.pos.x, o.pos.y + 0.8, o.pos.z, {"range": 35.0})
-	if o.dmg >= HP:
+	if o.dmg >= HP + HP_MORE * (o.n - 1):
 		_break(o)
 
 
@@ -213,14 +302,24 @@ func _break(o: Ore) -> void:
 	Game.combat.targets.erase(o.target)
 	o.root.queue_free()
 	o.root = null
+	if o.solid != null:      # (2026-11-29: it was left standing, an invisible wall where the deposit had been)
+		lv.world.remove(o.solid)
+		o.solid = null
 	_burst(o.pos + Vector3(0.0, 0.7, 0.0), 64)
 	Game.sfx.play_at("shieldBreak", o.pos.x, o.pos.y + 0.8, o.pos.z, {"range": 50.0})
+	if Game.fx != null:
+		Game.fx.shake = maxf(Game.fx.shake, 0.12 + 0.05 * o.n)
 	Game.story_set("swOre_" + o.id)
-	var a := _rng.randf() * TAU
-	_spawn(o.id, o.pos + Vector3.UP * 0.9, Vector3(sin(a) * 1.6, 6.5, cos(a) * 1.6))
+	var a0 := _rng.randf() * TAU
+	var k := 0
+	for c: String in ids_of(o.id, o.n):      # a fountain: one goes up and out, the rest round it
+		var a := a0 + TAU * k / o.n + _rng.randf_range(-0.3, 0.3)
+		var out := 1.6 if o.n == 1 else _rng.randf_range(2.2, 3.6)
+		_spawn(c, o.pos + Vector3.UP * (0.9 * o.size), Vector3(sin(a) * out, _rng.randf_range(6.0, 8.5), cos(a) * out))
+		k += 1
 
 
-## the Dervish's crystal (or any other): thrown out at `at`
+## a Crystal-back's crystal (or any other): thrown out at `at`
 func drop(id: String, at: Vector3) -> void:
 	if flag("swCry_" + id):
 		return
@@ -272,12 +371,18 @@ func update(dt: float) -> void:
 	for o: Ore in ores:      # (Combat rebuilds its list between levels: the ore joins it once play is on)
 		if o.target != null and not o.broken and Game.combat != null and not Game.combat.targets.has(o.target):
 			Game.combat.targets.append(o.target)
+	_chain_t -= dt
 	for o: Ore in ores:
-		if o.root != null and o.shake > 0.0:
+		if o.root == null:
+			continue
+		if o.shake > 0.0 or o.pulse > 0.0:
 			o.shake = maxf(0.0, o.shake - dt * 5.0)
+			o.pulse = maxf(0.0, o.pulse - dt * 0.45)
 			var k := o.shake * 0.06
 			o.root.position = o.pos + Vector3(_rng.randf_range(-k, k), 0.0, _rng.randf_range(-k, k))
-			o.light.light_energy = 1.6 + o.shake * 2.0
+			o.light.light_energy = 1.6 + 0.3 * (o.n - 1) + o.shake * 2.0 + o.pulse * 4.0
+			if o.beacon != null:
+				(o.beacon.material_override as ShaderMaterial).set_shader_parameter(&"pulse", o.pulse)
 	var P := Game.player
 	var pp := Vector3(P.x, P.y + 0.9, P.z)
 	for c: Crystal in crystals:
@@ -294,8 +399,9 @@ func update(dt: float) -> void:
 				_burst(c.pos, 8)
 		else:
 			var d := pp.distance_to(c.pos)
-			if d < PULL_R and c.t > 0.5:
-				c.pos = c.pos.move_toward(pp, dt * lerpf(14.0, 4.0, d / PULL_R))
+			if d < PULL_R and c.t > 0.5:      # pulled in, faster the closer it gets
+				c.pull = minf(1.0, c.pull + dt * 2.5)
+				c.pos = c.pos.move_toward(pp, dt * lerpf(18.0, 5.0, d / PULL_R) * (0.4 + 0.6 * c.pull))
 			else:
 				c.pos.y = move_toward(c.pos.y, c.rest_y + 0.12 * sin(c.t * 2.2), dt * 2.0)
 			if d < TAKE_R and c.t > 0.5:
@@ -311,7 +417,9 @@ func _take(c: Crystal) -> void:
 	c.taken = true
 	c.node.queue_free()
 	Game.story_set("swCry_" + c.id)
+	_chain = _chain + 1 if _chain_t > 0.0 else 0
+	_chain_t = CHAIN_T
 	Game.sfx.play("pickup")
-	Game.sfx.play("chime", {"gain": 0.6})
+	Game.sfx.play("chime", {"gain": 0.6, "rate": pow(2.0, minf(_chain, 9) * 2.0 / 12.0)})      # (a whole tone up for each one in the run)
 	_burst(c.pos, 24)
 	hud.set_count(count(), true)

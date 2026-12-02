@@ -30,6 +30,7 @@ const LEVELS := {
 	"schleed-range": "res://levels/schleed_range/sr_level.gd",
 	"little-table": "res://levels/little_table/lt_level.gd",
 	"swamp": "res://levels/swamp/swamp_level.gd",
+	"dozing-hills": "res://levels/dozing_hills/dh_level.gd",
 }
 const FightWarm := preload("res://fx/fight_warm.gd")
 const DEFAULT_LEVEL := "hub"      # JS START_LEVEL: a new game, CONTINUE with nowhere saved and the menu's world behind it all start on the hub street (the arena is the movement test ground: --level=arena)
@@ -67,6 +68,7 @@ var enemies: Enemies = null   # enemies/enemies.gd  AI population (JS Enemies)
 var enemy_views := EnemyViews.new()   # enemies/enemy_views.gd  the robots on screen (JS fx.bots)
 var _next_enemy_id := 1000
 var _shared: Dictionary = {}   # JS SHARED: snapshots of the shared objects, taken before the first level runs (take_shared_snapshots / restore_shared)
+var underwater: UnderwaterFx = null      # fx/underwater.gd: the view, sound and bubbles under the water
 var fx = null           # fx/fx.gd                  tracers, sparks, explosions, decals, shake (JS FX)
 var sfx = null          # audio/sfx.gd              all sound (JS Sfx)
 var hud = null          # ui/hud.gd                 health, ammo, crosshair, toasts (JS Hud)
@@ -151,6 +153,8 @@ func boot(scene_root: Node3D) -> void:
 	add_child(vehicles)
 	fx = FX.new()
 	root3d.add_child(fx)
+	underwater = UnderwaterFx.new()      # (2026-11-29: diving)
+	root3d.add_child(underwater)
 	var id := DEFAULT_LEVEL
 	var direct := false     # --level=: straight into the level, no opening and no menu, so tests stay fast (JS ?level=x&nointro&autostart); its saves stay in memory
 	for a in OS.get_cmdline_user_args():
@@ -532,10 +536,14 @@ func _kind_script(kind: String) -> GDScript:
 			return MarrowWarden
 		"dervish":
 			return BriarDervish
+		"crystalback":
+			return Crystalback
 		"whirligig":
 			return Whirligig
 		"snapstilt":
 			return Snapstilt
+		"grumble", "crust":      # THE DOZING HILLS' bad dreams (enemies/bad_dream.gd): the kind picks the body
+			return BadDream
 		"taken":
 			return Taken
 		"tethered":
@@ -828,7 +836,11 @@ func _process(delta: float) -> void:
 		var cine_held := cine and not play_cine      # JS (CINE && !PLAYCINE): a level cutscene has the player: no buttons reach him
 		combat.update(sdt, player, rig, driving or input_dead or stunned or cine_held or level.no_fight)
 		if not cine:      # JS (!CINE): a level cutscene moves the body itself
+			player.cam_pitch = rig.pitch      # (under the water he swims where the camera looks)
 			player.update(sdt, rig.yaw, player.dead or player.stun_t > 0.0)
+			if player.drown_hit > 0.0:      # (out of air: the water hurts him through Combat, like any damage)
+				combat.hurt_player(player, player.drown_hit, player.x, player.z, "drown")
+				player.drown_hit = 0.0
 			if level.has_method(&"after_player"):      # (KAME LAB: JS P.update's wrapper)
 				level.call(&"after_player", sdt)
 		# stun_t re-read: a stun landed during combat.update counts from this frame
@@ -862,6 +874,7 @@ func _process(delta: float) -> void:
 		if fx != null:
 			enemy_views.link(fx)
 			fx.handle(combat.events, pev)
+			underwater.handle(pev)
 			fx.update(sdt)
 		else:
 			enemy_views.tick(sdt, camera.global_position)
@@ -873,3 +886,5 @@ func _process(delta: float) -> void:
 		power.quiet()      # frozen powers go quiet
 	ui.frame_end(dt)
 	view.apply_camera(real_dt)
+	if underwater != null:
+		underwater.update(real_dt, camera)

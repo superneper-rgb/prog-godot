@@ -57,7 +57,8 @@ const STUCK_MULT := 1.5
 const LIFT_T := 0.7
 const FALL_V := 1.7                # autorotating: how fast it comes down dead
 const FALL_SPIN := 11.0
-const CORPSE := 9.0                # the corpse lies this long, then sinks (the view)
+const CORPSE := 9.0
+const DROP_V := 9.5                # DROP (levels/swamp/sw_fights.gd, 2026-11-29): a reinforcement comes down out of the canopy spinning at full whine, this fast, and is hunting when it levels off                # the corpse lies this long, then sinks (the view)
 const SCREEN_MARGIN := 0.12
 
 var whirligig := true              # (audio/creature_audio.gd: it voices itself, enemies/whirligig_view.gd)
@@ -341,6 +342,9 @@ func _die() -> void:
 
 # ---------------------------------------------------------------- the frame
 
+var dropping := false              # DROP: on its way down out of the canopy
+
+
 func update(dt: float, en: Enemies, P: Player) -> void:
 	E = en
 	state_t += dt
@@ -365,6 +369,18 @@ func update(dt: float, en: Enemies, P: Player) -> void:
 		_dead_step(dt)
 		bx = x
 		bz = z
+		return
+	if dropping and state != &"dead":
+		spin_v = AnimKit.damp(spin_v, SPIN_DIVE, 4.0, dt)
+		_fly(dt, 0.0, 0.0, true)
+		var want := maxf(gy, P.y) + hover
+		_alt(dt, want, DROP_V)
+		_face(dt, atan2(P.x - x, P.z - z), 3.0)
+		bx = x
+		bz = z
+		if y + HUB < want + 1.2:
+			dropping = false
+			aggro = true
 		return
 	if Config.ai_freeze != 0 or dev_passive:
 		spin_v = AnimKit.damp(spin_v, SPIN_IDLE, 3.0, dt)

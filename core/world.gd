@@ -317,6 +317,30 @@ func add_mesh(tris: PackedVector3Array, tag: String = "mesh", no_cam: bool = fal
 	return s
 
 
+## A height field (a terrain floor): `heights` row by row along z, `w` samples across x and `d` along z, 1 m apart, the first at (x0, z0). Jolt answers it far cheaper than the same floor
+## as a trimesh, and building it costs nothing (levels/swamp/sw_ground.gd, 2026-11-29: the swamp's 660 x 655 m floor). Static: it never moves.
+func add_heightmap(heights: PackedFloat32Array, w: int, d: int, x0: float, z0: float, tag: String = "floor", no_cam: bool = false) -> Solid:
+	var lo := INF
+	var hi := -INF
+	for y: float in heights:
+		lo = minf(lo, y)
+		hi = maxf(hi, y)
+	var s := Solid.new()
+	s.world = self
+	s.kind = "mesh"
+	s.tag = tag
+	s.no_cam = no_cam
+	s.shape = PhysicsServer3D.heightmap_shape_create()
+	PhysicsServer3D.shape_set_data(s.shape, {"width": w, "depth": d, "heights": heights, "min_height": lo, "max_height": hi})
+	_make_body(s)
+	PhysicsServer3D.body_add_shape(s.body, s.shape)
+	# (a height map shape is centred on its body: its corner samples sit at +-(w - 1) / 2, +-(d - 1) / 2)
+	PhysicsServer3D.body_set_state(s.body, PhysicsServer3D.BODY_STATE_TRANSFORM, Transform3D(Basis.IDENTITY, Vector3(x0 + (w - 1) * 0.5, 0.0, z0 + (d - 1) * 0.5)))
+	_sync_layers(s)
+	solids.append(s)
+	return s
+
+
 ## A solid made of convex pieces in world space (each a point cloud whose hull is the piece): a rock, where a box or disc would end short of the drawn edge or past it. Like add_mesh it answers every query natively; unlike a trimesh it has an inside (point_solid).
 func add_convex(pieces: Array[PackedVector3Array], tag: String = "mesh", no_cam: bool = false) -> Solid:
 	var s := Solid.new()

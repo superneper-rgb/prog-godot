@@ -39,6 +39,10 @@ void fragment() {
 	if (mode == 4) {      // a plain flat rectangle
 		a = 1.0;
 	}
+	if (mode == 5) {      // a soft round glow lying flat (2026-11-30: something glowing under the water, enemies/glassgullet_view.gd)
+		float r = length(UV * 2.0 - vec2(1.0));
+		a = pow(max(0.0, 1.0 - r), 1.8);
+	}
 	ALBEDO = add_display(tint.rgb, a * opacity);
 	ALPHA = 1.0;
 }

@@ -774,7 +774,7 @@ func blood_hit(e: Dictionary, kill: bool) -> void:
 
 ## JS bloodPlayer
 func blood_player(e: Dictionary, P: Variant) -> void:
-	if not BLOOD_ON or P == null:
+	if not BLOOD_ON or P == null or (Game.level != null and Game.level.get(&"gentle") == true):      # (a gentle level: THE DOZING HILLS, no blood)
 		return
 	var kill: bool = e.get("kill", false)
 	_blood_spray(Vector3(P.x, P.y + 1.2, P.z), -float(e.get("dx", 0.0)), -float(e.get("dz", 0.0)), 40 if kill else 14, 4.6 if kill else 3.2)
@@ -792,6 +792,11 @@ func ichor(p: Vector3, n: int, ux: float, uz: float) -> void:
 func sap(p: Vector3, n: int, ux: float, uz: float, speed: float = 3.6) -> void:
 	if BLOOD_ON:
 		_blood_spray(p, ux, uz, n, speed, false, true)
+
+
+## THE DOZING HILLS' bad dreams (enemies/bad_dream.gd): a hit or a pop is glitter, nothing else (their views play their own sounds)
+func _is_dream(r: Variant) -> bool:
+	return r != null and r.get(&"dream") == true
 
 
 ## a plant (Snapstilt, Whirligig, Briar Dervish): sap, a wet squelch and no metal. The swamp session's first version of this was lost to the F: drive drop of 2026-11-26; rewritten 2026-11-27.
@@ -854,6 +859,9 @@ func robot_hit_fx(e: Dictionary, sfx: Sfx) -> void:
 		_blood_spray(pt, dx, dz, 14 if heavy else 7, 3.2)
 		sfx.play_at("humanHit", pt.x, pt.y, pt.z, {"heavy": heavy, "range": 45.0})
 		return
+	if _is_dream(_bot_r(e.get("id"))):                   # glitter (a shell's ping is its view's)
+		sparks(pt, 6 if heavy else 3, 2.4, n, 0xffd0f0)
+		return
 	if _is_plant(_bot_r(e.get("id"))):                   # sap and a wet squelch (its view plays its own pain clips)
 		sap(pt, 18 if heavy else 9, dx, dz)
 		sparks(pt, 5 if heavy else 2, 2.6, n, SAP_HEX)
@@ -892,6 +900,10 @@ func robot_die_fx(e: Dictionary, sfx: Sfx) -> void:
 	if e.get("human", false):
 		_blood_spray(p, dx, dz, 22, 3.6)
 		sfx.play_at("humanDie", p.x, p.y, p.z, {"range": 50.0})
+		return
+	if _is_dream(_bot_r(e.get("id"))):                   # it pops: a burst of glitter in its colours, no fireball
+		sparks(p + Vector3(0.0, -0.6, 0.0), 22, 3.6, null, 0xffc0f0)
+		sparks(p + Vector3(0.0, -0.6, 0.0), 12, 2.8, null, 0xa0e8ff)
 		return
 	if _is_plant(_bot_r(e.get("id"))):                   # a burst of sap, no fireball: the death cry is its view's (or the creature bank's)
 		sap(p, 40, dx, dz, 4.6)
@@ -1079,7 +1091,7 @@ func bolt_vis(bolts: Array) -> void:
 func bot_tick(dt: float) -> void:
 	for b in bots:
 		var R = b.R
-		if not R.robot or R.alien or R.meat or R.human or _is_plant(R):      # (plants: no smoking wreck, no zaps, no steam)
+		if not R.robot or R.alien or R.meat or R.human or _is_plant(R) or _is_dream(R):      # (plants: no smoking wreck, no zaps, no steam)
 			continue
 		if R.dead:
 			if R.dead_t < 5.0:

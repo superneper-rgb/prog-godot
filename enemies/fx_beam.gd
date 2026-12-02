@@ -112,6 +112,20 @@ static func puddle(hex: int) -> MeshInstance3D:
 	return _node(_crack_mesh, _mat_puddle, "FxPuddle", hex)
 
 
+## A soft round glow lying flat (mode 5): something glowing under the water. Placed with place_puddle.
+static var _mat_disc: ShaderMaterial = null
+static func disc(hex: int) -> MeshInstance3D:
+	_shared()
+	if _mat_disc == null:
+		_mat_disc = ShaderMaterial.new()
+		_mat_disc.shader = SHADER
+		_mat_disc.set_shader_parameter(&"mode", 5)
+		if _crack_mesh == null:
+			_crack_mesh = PlaneMesh.new()
+			_crack_mesh.size = Vector2.ONE
+	return _node(_crack_mesh, _mat_disc, "FxDisc", hex)
+
+
 ## A flat rectangle on the floor (mode 4).
 static var _mat_streak: ShaderMaterial = null
 static var _streak_mesh: PlaneMesh = null

@@ -20,6 +20,7 @@ const LEVEL_INFO := {
 	"palace": ["PERVERT PALACE", "FOINT's tower going up in the bay: film Sambo Fenrir's stream up a construction site, the crew on your back."],
 	"schleed-range": ["SCHLEEDTECH RANGE 09", "Golden-hour canyon proving grounds: animated hard-light gauntlets, Propulsion Foundry, Unit-09 Bastion."],
 	"little-table": ["THE LITTLE TABLE", "Twilight archipelago tethered 1:20 to Morb's diorama: drop drawbridges, hurl porcelain colossi, and summon giant echoes."],
+	"dozing-hills": ["THE DOZING HILLS", "Tommy on a sleeping giant's back on a moonlit night: beads, bad dreams, breathing knolls, the glide, the bell thief, and a lullaby rung from the giant's nose."],
 	"arena": ["TEST ARENA", "The movement and camera test floor."],
 }
 const LEVEL_NAMES := {
@@ -279,8 +280,8 @@ func act(a: String) -> void:
 			if Game.save.exists():
 				Game.ui.continue_game()
 		"new":
-			if not Game.save.exists():          # the slot in use is still empty: just start in it
-				Game.ui.continue_game()
+			if not Game.save.exists():          # the slot in use is still empty: start the full New Game opening in it
+				Game.ui.start_new_game()
 			else:
 				open_slots("new")
 		"load":

@@ -343,6 +343,8 @@ var _chains: Dictionary = {}
 var _look_ver := 0
 var _u := PackedFloat32Array()   # the final pass's block; the look's part is set in apply(), the camera's every frame
 var _k: Dictionary = {}          # the look in effect (`look` or the neutral one)
+var mist_hold := 1.0             # the height mist's strength on top of the look's (fx/underwater.gd sets 0 with the camera under the water, where its own murk is the mist)
+var mist_mul := Vector3.ONE      # the mist's colour times this, linear (levels/swamp/sw_looks.gd eases it toward the region the camera is in, 2026-11-30; whoever sets it puts it back)
 var _bloom_on := false
 var _streak_on := false
 var _ao_on := false
@@ -696,10 +698,10 @@ func _render_callback(callback_type: int, render_data: RenderData) -> void:
 	if _mist_on:
 		var gain := float(_k.mist_gain)
 		if _k.mist_color != null:
-			U[28] = _lin_mist.x * gain; U[29] = _lin_mist.y * gain; U[30] = _lin_mist.z * gain
+			U[28] = _lin_mist.x * gain * mist_mul.x; U[29] = _lin_mist.y * gain * mist_mul.y; U[30] = _lin_mist.z * gain * mist_mul.z
 		elif has_fog:
-			U[28] = fog_color.r * gain; U[29] = fog_color.g * gain; U[30] = fog_color.b * gain
-		U[24] = float(_k.mist); U[25] = float(_k.mist_falloff); U[26] = maxf(-12.0, cam.origin.y - float(_k.mist_y)); U[27] = float(_k.mist_glow_pow)
+			U[28] = fog_color.r * gain * mist_mul.x; U[29] = fog_color.g * gain * mist_mul.y; U[30] = fog_color.b * gain * mist_mul.z
+		U[24] = float(_k.mist) * mist_hold; U[25] = float(_k.mist_falloff); U[26] = maxf(-12.0, cam.origin.y - float(_k.mist_y)); U[27] = float(_k.mist_glow_pow)
 	else:
 		U[24] = 0.0
 	U[43] = float(debug)

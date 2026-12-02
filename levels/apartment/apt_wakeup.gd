@@ -1779,13 +1779,12 @@ func _pose_hook(x: Animator) -> void:
 # ==================================================== subtitles (the shared box) + voices
 func _say_line(l: Dictionary) -> void:
 	_line = {"who": l["who"], "text": l["text"], "t0": l["t0"], "t1": l["t1"], "src": l, "voiced": 0, "shown": -1}
-	Game.ui.dialog.show_box(true)
-	Game.ui.dialog.set_content("", "", "")
+	Game.ui.dialog.subtitle(String(l["text"]))      # plain, the whole line at once: every cutscene's subtitles (user, 2026-12-02)
 
 
 func _end_line() -> void:
 	_line = null
-	Game.ui.dialog.show_box(false)
+	Game.ui.dialog.subtitle("")
 
 
 func _tick_line() -> void:
@@ -1805,9 +1804,6 @@ func _tick_line() -> void:
 			if who == BOSS:
 				_kick = 1.0
 	_line["voiced"] = maxi(int(_line["voiced"]), n)
-	if n != int(_line["shown"]):
-		_line["shown"] = n
-		Game.ui.dialog.set_content(String(who["name"]) + (" (PHONE)" if who == BOSS else ""), text.substr(0, n), "SKIP")
 
 
 # ==================================================== camera
@@ -1911,7 +1907,8 @@ func play() -> bool:
 	_hint.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	Game.ui.add_child(_hint)
-	_hint.position = Vector2(_hint.position.x - 22.0, _hint.position.y - Game.ui.size.y * 0.125 - 14.0)
+	# In the lower letterbox bar, to the right of where the subtitles sit, so it is over none of the picture.
+	_hint.position = Vector2(_hint.position.x - 26.0, _hint.position.y - Game.ui.size.y * 0.0625 + 10.0)
 	_hint_t = 0.0
 	_st = _state_at(0.0)
 	return true

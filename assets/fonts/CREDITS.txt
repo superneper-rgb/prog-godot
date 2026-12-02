@@ -2,3 +2,4 @@ All fonts here come from Google Fonts (github.com/google/fonts) under the SIL Op
 VT323 (Peter Hull), Rajdhani (Indian Type Foundry), Orbitron (Matt McInerney), Share Tech Mono (Carrois), Inconsolata (Raph Levien).
 Cinzel (Natanael Gama): the FOINT DOME screen headings.
 Caveat (Pablo Impallari): the handwriting in Marsh's journal (DEAD AIR).
+Fredoka (Milena Brandao, Hafontia; "Copyright 2016 The Fredoka Project Authors", github.com/hafontia/Fredoka-One): the Tenders' dialogue skin (THE DOZING HILLS). Fetched 2026-11-30 from github.com/google/fonts, ofl/fredoka.

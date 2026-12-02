@@ -291,12 +291,42 @@ func continue_game() -> void:
 	start(true)
 
 
-## A slot picked on NEW GAME / LOAD GAME: it becomes the slot in use, everything built from the save is rebuilt from it, and play goes straight into CONTINUE. (The JS reloaded the page for this.)
+## NEW GAME: fresh save slot, temporarily sets Prog for the story opening (without changing prefs.cfg), loads Prog's apartment behind black, and plays OpeningIntro -> AptWakeup -> hub.
+func start_new_game(slot_n: int = -1) -> void:
+	if Game.started or launching:
+		return
+	launching = true
+	set_fade(true, "")
+	await get_tree().create_timer(0.45).timeout
+	Game.save.fresh(slot_n if slot_n > 0 else Game.save.active)
+	Game.use_save_record()
+	Game.char_pick = "prog"
+	_force_enter = false
+	await Game.enter_level("apartment")
+	Game.spawn_character("prog")
+	wheel.set_character("prog")
+	show_start(false)
+	menu._chars.dispose()
+	hud.set_suppressed(true)
+	Game.started = true
+	lock()
+	Game.story_set("openingSeen")
+	Game.save_game()
+	launching = false
+	var op: Variant = Game.level.get(&"opening") if Game.level != null else null
+	if op != null:
+		op.play(true)
+	else:
+		hud.set_suppressed(false)
+	set_fade(false)
+
+
+## A slot picked on NEW GAME / LOAD GAME: fresh slots run the full New Game opening; loaded slots rebuild from the save and go straight into CONTINUE.
 func play_slot(n: int, is_fresh: bool) -> void:
 	if is_fresh:
-		Game.save.fresh(n)
-	else:
-		Game.save.select(n)
+		await start_new_game(n)
+		return
+	Game.save.select(n)
 	Game.use_save_record()
 	_force_enter = true
 	set_fade(true, "")

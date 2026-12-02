@@ -560,6 +560,8 @@ func _resolve(id: String, o: Dictionary) -> void:
 			var h2 := int(o.get("h", 0)) & 0xffffff
 			_rk = "dogSyl.%d.%d" % [h2 % 5, (h2 >> 3) % 7] + (".last" if o.get("last", false) else "")
 			_rp = float(o.get("pitch", 1.0))
+	if o.has("rate") and _rp == 1.0:      # any sound played at another speed (2026-11-29: the swamp's crystal chime climbs as you take a run of them)
+		_rp = float(o["rate"])
 
 
 func _gkey(v: float) -> String:              # the rendered key spells numbers the way JS String(number) does

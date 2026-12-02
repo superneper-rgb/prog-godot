@@ -37,6 +37,17 @@ var water_y := NAN             # spawn "water_y"
 var snapped := false           # the last snap connected (the view)
 var wander_to := Vector2.ZERO
 var wander_t := 0.0
+## RISE (levels/swamp/sw_fights.gd, 2026-11-29): a reinforcement comes up out of the water or the mud where you can see it, never popping into being. While `rise` counts down it
+## climbs out (the view sinks the whole plant RISE_DEPTH under and lifts it), shakes itself off and is already looking at you; it does nothing else until it is up.
+const RISE_T := 1.05
+const RISE_DEPTH := 2.7
+var rise := 0.0
+
+
+## how far under the surface the rising plant still is (the view)
+func rise_sink() -> float:
+	var u := clampf(rise / RISE_T, 0.0, 1.0)
+	return RISE_DEPTH * u * u * (3.0 - 2.0 * u)
 
 
 func _init(w: World, p_id: int, p_x: float, p_z: float, p_y: float, o: Dictionary = {}) -> void:
@@ -100,13 +111,35 @@ func wake(spread: bool) -> void:
 	if not spread:
 		state_t = -randf_range(0.1, 0.6)      # each after a beat of its own, so a pack does not start as one
 		return
-	for o: Robot in E.robots:
-		if o is Snapstilt and o != self and not o.dead and U.hyp(o.x - x, o.z - z) < PACK and absf(o.y - y) < 5.0:
+	for o: Robot in E.robots:      # (only its own pack, 2026-12-01: in the swamp one site's alarm woke the next site's guards, and that site woke the next)
+		if o is Snapstilt and o != self and not o.dead and U.hyp(o.x - x, o.z - z) < PACK and absf(o.y - y) < 5.0 and _same_zone(o):
 			(o as Snapstilt).wake(false)
+
+
+## the same level zone (a swamp site), or no zones at all
+func _same_zone(o: Robot) -> bool:
+	if zone == null or o.zone == null:
+		return zone == null and o.zone == null
+	return is_equal_approx(float(zone["x"]), float(o.zone["x"])) and is_equal_approx(float(zone["z"]), float(o.zone["z"]))
 
 
 func update(dt: float, en: Enemies, P: Player) -> void:
 	E = en
+	if rise > 0.0 and not dead:
+		rise = maxf(0.0, rise - dt)
+		vx = 0.0
+		vz = 0.0
+		if P != null:
+			_face(dt, atan2(P.x - x, P.z - z), 6.0)
+		if rise > 0.0:
+			bx = x
+			bz = z
+			return
+		if P != null and not P.dead:      # up: it knows where you are
+			_know(P.x, P.z)
+			seen_t = 0.0
+			alert_why = "called"
+			set_(&"alert")
 	if not dead and P != null and not P.dead and state == &"idle" and Config.ai_freeze == 0 and not dev_passive:
 		var d := U.hyp(P.x - x, P.z - z)
 		if absf(P.y - y) < 4.0 and (d < FEEL or (d < NOTICE and _look(dt, P, false))):
